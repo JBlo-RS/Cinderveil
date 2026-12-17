@@ -63,8 +63,8 @@ func talk_c() -> Vector2:
 
 
 func hot_rect(i: int) -> Rect2:
-	var s := 76.0
-	var gap := 8.0
+	var s := 72.0
+	var gap := 6.0
 	var w := Game.HOT * s + (Game.HOT - 1) * gap
 	var x0 := sz.x * 0.5 - w * 0.5 - 40.0
 	return Rect2(Vector2(x0 + i * (s + gap), sz.y - s - 16.0), Vector2(s, s))
@@ -77,7 +77,7 @@ func bag_rect() -> Rect2:
 
 func mini_rect() -> Rect2:
 	var s := 190.0
-	return Rect2(Vector2(sz.x - s - 20 - _safe().y, 20), Vector2(s, s))
+	return Rect2(Vector2(sz.x - s - 28 - _safe().y, 28), Vector2(s, s))
 
 
 func menu_rect() -> Rect2:
@@ -282,11 +282,11 @@ func _draw_hud() -> void:
 	var hx := 24.0 + sf.x
 	var mhp: float = st["maxhp"]
 	var frac := clampf(play.hp / mhp, 0.0, 1.0)
-	g.draw_style_box(U.box(Color(0, 0, 0, 0.55), Color(1, 1, 1, 0.08), 14, 2), Rect2(hx, 20, 330, 34))
-	g.draw_style_box(U.box(Color("ff4d6d") if frac < 0.3 else Color("ff6b5a"), Color(0, 0, 0, 0), 12, 0), Rect2(hx + 3, 23, 324 * frac, 28))
-	U.draw_icon(g, "heart", Vector2(hx + 20, 37), 20, U.INK)
-	g.draw_string(f, Vector2(hx + 38, 45), "%s / %s" % [U.fmt(play.hp), U.fmt(mhp)], HORIZONTAL_ALIGNMENT_LEFT, -1, 20, U.INK)
-	var y := 66.0
+	_seg_bar(Vector2(hx, 18), 300.0, frac, Color("e9473f") if frac >= 0.3 else Color("ff2a3a"), "heart", "%s / %s" % [U.fmt(play.hp), U.fmt(mhp)])
+	var food: float = Game.s.get("food", 100.0)
+	var fcol := Color("e8a23a") if food >= 20.0 else (Color("ff6a2a") if fmod(Time.get_ticks_msec() / 400.0, 2.0) < 1.0 else Color("8a3a1a"))
+	_seg_bar(Vector2(hx, 60), 220.0, food / 100.0, fcol, "utensils", "")
+	var y := 102.0
 	var b: Dictionary = Game.s.get("buff", {})
 	if not b.is_empty():
 		var it: Dictionary = Game.item(b["id"])
@@ -302,9 +302,10 @@ func _draw_hud() -> void:
 	var ring: int = play.cur_ring if play.cur_ring >= 0 else 0
 	var mr := mini_rect()
 	# minimap
-	g.draw_style_box(U.box(Color(0, 0, 0, 0.6), Color(1, 1, 1, 0.1), 18, 2), mr.grow(4))
+	g.draw_style_box(U.pixbox(Color(U.PANEL, 0.95), U.LINE, 2, 0, true, 2), mr.grow(12))
 	g.draw_texture_rect(mini_tex, mr, false)
-	g.draw_circle(mr.get_center() + Vector2(1.5, 1.5), 5.0, U.AC)
+	g.draw_rect(Rect2(mr.get_center() - Vector2(3, 3), Vector2(9, 9)), U.OUT)
+	g.draw_rect(Rect2(mr.get_center(), Vector2(3, 3)), U.AC)
 	U.text_c(g, fb, D.BIOMES[ring]["n"], Vector2(mr.get_center().x, mr.end.y + 22), 18, U.INK, 4)
 	U.text_c(g, fb, "%d m from the hearth" % int(Vector2(c).length()), Vector2(mr.get_center().x, mr.end.y + 44), 15, U.MUT, 4)
 	# compass to the next altar
@@ -316,27 +317,32 @@ func _draw_hud() -> void:
 			var mc := mr.get_center()
 			var tip := mc + Vector2(cos(a), sin(a)) * (mr.size.x * 0.5 - 8)
 			var col := Color("ff5a6a")
-			g.draw_colored_polygon(PackedVector2Array([tip + Vector2(cos(a), sin(a)) * 12, tip + Vector2(cos(a + 2.5), sin(a + 2.5)) * 9, tip + Vector2(cos(a - 2.5), sin(a - 2.5)) * 9]), col)
+			var q := (tip / 3.0).round() * 3.0
+			for i in 3:
+				var w := 9 - i * 3
+				g.draw_rect(Rect2(q + Vector2(cos(a), sin(a)) * i * 4.0 - Vector2(w, w) * 0.5, Vector2(w, w)), U.OUT if i == 0 else col)
+			g.draw_rect(Rect2(q - Vector2(3, 3), Vector2(6, 6)), col)
 	# menu button
 	var mb := menu_rect()
-	g.draw_style_box(U.box(Color(0, 0, 0, 0.55), Color(1, 1, 1, 0.1), 18, 2), mb)
+	g.draw_style_box(U.pixbox(Color(U.PANEL, 0.92), U.LINE, 2, 0), mb)
 	U.draw_icon(g, "settings", mb.get_center(), 30, U.INK)
 	# hotbar
 	for i in Game.HOT:
 		var r := hot_rect(i)
 		var sel := i == int(Game.s["sel"])
-		g.draw_style_box(U.box(Color(0, 0, 0, 0.6) if not sel else Color(U.AC, 0.22), U.AC if sel else Color(1, 1, 1, 0.1), 16, 3 if sel else 2), r)
+		g.draw_style_box(U.pixbox(Color(U.PANEL2, 0.92), U.GOLD if sel else U.LINE, 1, 0, not sel, 2 if sel else 1), r)
 		var it = Game.s["inv"][i]
 		if it != null:
-			_item_icon(it, r.grow(-8))
+			_item_icon(it, r.grow(-9))
 			if int(it["n"]) > 1:
-				g.draw_string(f, r.position + Vector2(8, r.size.y - 8), U.fmt(it["n"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, U.INK)
-		g.draw_string(fb, r.position + Vector2(r.size.x - 16, 20), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, U.DIM)
+				U.text_r(g, f, U.fmt(it["n"]), r.end - Vector2(7, 8), 18, U.INK)
+		g.draw_string(fb, r.position + Vector2(8, 19), str(i + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 15, U.GOLD if sel else U.DIM)
 	var br := bag_rect()
-	g.draw_style_box(U.box(Color(U.AC2, 0.35), Color(1, 1, 1, 0.15), 16, 2), br)
-	U.draw_icon(g, "backpack", br.get_center(), 36, U.INK)
+	g.draw_style_box(U.grad_box(Color("8a5a34"), Color("8a5a34")), br)
+	U.draw_icon(g, "backpack", br.get_center() + Vector2(0, -2), 36, U.INK)
 	if Game.free_slots() == 0:
-		g.draw_circle(br.position + Vector2(br.size.x - 8, 8), 8, U.BAD)
+		g.draw_rect(Rect2(br.position + Vector2(br.size.x - 15, 3), Vector2(12, 12)), U.OUT)
+		g.draw_rect(Rect2(br.position + Vector2(br.size.x - 12, 6), Vector2(6, 6)), U.BAD)
 	# buttons
 	if play.dead_t <= 0.0:
 		var near_enemy := false
@@ -344,13 +350,12 @@ func _draw_hud() -> void:
 			if (m.p - play.pp).length() < D.TS * 3.0:
 				near_enemy = true
 				break
-		_round_btn(act_c(), 86, "sword" if near_enemy else "pickaxe", Color(U.AC, 0.9), press_fx.has("act") or play.action_held, "")
+		var tool_id = Game.s["eq"].get("sword" if near_enemy and Game.s["eq"].get("sword") != null else "pick")
+		_round_btn(act_c(), 86, "sword" if near_enemy else "pickaxe", Color("c0742e"), press_fx.has("act") or play.action_held, "", tool_id["id"] if tool_id != null else "")
 		var sel = Game.selected()
-		_round_btn(use_c(), 52, "hand", Color(1, 1, 1, 0.16), press_fx.has("use"), "")
-		if sel != null:
-			_item_icon(sel, Rect2(use_c() - Vector2(32, 32), Vector2(64, 64)))
+		_round_btn(use_c(), 52, "hand", Color(0.16, 0.11, 0.09, 0.85), press_fx.has("use"), "", sel["id"] if sel != null else "")
 		var dc: float = play.dash_cd
-		_round_btn(dodge_c(), 46, "footprints", Color(1, 1, 1, 0.16) if dc <= 0.0 else Color(1, 1, 1, 0.06), press_fx.has("dodge"), "")
+		_round_btn(dodge_c(), 46, "footprints", Color(0.16, 0.11, 0.09, 0.85) if dc <= 0.0 else Color(0.1, 0.07, 0.06, 0.6), press_fx.has("dodge"), "")
 		if play.interact_kind != "":
 			var names := {"station": "Use", "chest": "Open", "hearth": "Hearth", "waystone": "Travel", "altar": "Altar", "planter": "Tend"}
 			var k: String = play.interact_kind
@@ -364,8 +369,13 @@ func _draw_hud() -> void:
 		var m = play.boss
 		var w := clampf(sz.x - 820.0, 220.0, 460.0)
 		var r := Rect2(Vector2(sz.x * 0.5 - w * 0.5, 22), Vector2(w, 22))
-		g.draw_style_box(U.box(Color(0, 0, 0, 0.65), Color(1, 1, 1, 0.12), 11, 2), r.grow(3))
-		g.draw_style_box(U.box(Color(m.def["c"]).lerp(U.BAD, 0.4), Color(0, 0, 0, 0), 10, 0), Rect2(r.position, Vector2(w * clampf(m.hp / m.mhp, 0.0, 1.0), 22)))
+		g.draw_style_box(U.pixbox(Color(0.08, 0.04, 0.04, 0.95), Color("6b3a2a"), 1, 0, true, 1), r.grow(6))
+		var bw := floorf(w * clampf(m.hp / m.mhp, 0.0, 1.0) / 3.0) * 3.0
+		var bc := Color(m.def["c"]).lerp(U.BAD, 0.55)
+		g.draw_rect(Rect2(r.position, Vector2(bw, 22)), bc)
+		g.draw_rect(Rect2(r.position, Vector2(bw, 3)), bc.lightened(0.35))
+		g.draw_rect(Rect2(r.position + Vector2(0, 19), Vector2(bw, 3)), bc.darkened(0.35))
+		U.draw_icon(g, "skull", r.position + Vector2(-26, 11), 30, U.INK)
 		var nm: String = m.def["n"] + ("  +%d" % m.kills if m.kills > 0 else "")
 		U.text_c(g, f, nm, Vector2(sz.x * 0.5, r.end.y + 22), 20, U.INK, 4)
 	# toasts
@@ -374,7 +384,7 @@ func _draw_hud() -> void:
 		var a := clampf(x["life"] * 2.0, 0.0, 1.0)
 		var tw := fb.get_string_size(x["t"], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 36
 		var r := Rect2(Vector2(sz.x * 0.5 - tw * 0.5, ty), Vector2(tw, 40))
-		g.draw_style_box(U.box(Color(0.04, 0.05, 0.08, 0.82 * a), Color(x["c"], 0.4 * a), 20, 2), r)
+		g.draw_style_box(U.pixbox(Color(U.PANEL, 0.94 * a), Color(U.LINE, a), 2, 0), r)
 		U.text_c(g, fb, x["t"], r.get_center() + Vector2(0, -2), 20, Color(x["c"], a))
 		ty += 46
 	# banner
@@ -386,10 +396,10 @@ func _draw_hud() -> void:
 			U.text_c(g, fb, ban["s"], Vector2(sz.x * 0.5, sz.y * 0.32 + 48), 22, Color(U.GOLD, a), 6, Color(0, 0, 0, 0.6 * a))
 	# joystick
 	if joy_id != -1:
-		g.draw_circle(joy_base, 76, Color(1, 1, 1, 0.08))
-		g.draw_arc(joy_base, 76, 0, TAU, 48, Color(1, 1, 1, 0.22), 3, true)
-		var k := joy_base + (joy_pos - joy_base).limit_length(70)
-		g.draw_circle(k, 34, Color(1, 1, 1, 0.35))
+		var jt := U.disc_tex(Color(0.1, 0.07, 0.06, 0.45), 26)
+		g.draw_texture_rect(jt, Rect2(joy_base.round() - Vector2(78, 78), Vector2(156, 156)), false)
+		var k := (joy_base + (joy_pos - joy_base).limit_length(70)).round()
+		g.draw_texture_rect(U.disc_tex(Color(0.85, 0.7, 0.5, 0.75), 12), Rect2(k - Vector2(36, 36), Vector2(72, 72)), false)
 	elif OS.has_feature("mobile") and Game.st("moved") < 1.0:
 		U.text_c(g, fb, "Touch and drag here to move", Vector2(sz.x * 0.22, sz.y * 0.6), 22, Color(U.INK, 0.6), 4)
 	if play.dead_t > 0.0:
@@ -420,24 +430,57 @@ func _compass_target(ring: int) -> Vector2i:
 func _item_icon(it: Dictionary, r: Rect2) -> void:
 	var t: Texture2D = ART.item(it["id"])
 	if t:
-		g.draw_texture_rect(t, r, false)
+		# whole-pixel scale so the sprite stays crisp
+		var k := maxf(1.0, floorf(minf(r.size.x, r.size.y) / t.get_width()))
+		var s := Vector2(t.get_width(), t.get_height()) * k
+		g.draw_texture_rect(t, Rect2((r.get_center() - s * 0.5).round(), s), false)
 	else:
 		g.draw_circle(r.get_center(), r.size.x * 0.3, Color(Game.item(it["id"])["c"]))
 	if int(it.get("lv", 0)) > 0:
 		g.draw_string(U.font("bold"), r.position + Vector2(r.size.x - 26, 14), "+%d" % int(it["lv"]), HORIZONTAL_ALIGNMENT_LEFT, -1, 14, U.GOLD)
 
 
-func _round_btn(c: Vector2, r: float, ic: String, col: Color, pressed: bool, _label: String) -> void:
-	var rr := r * (0.94 if pressed else 1.0)
-	g.draw_circle(c, rr, Color(0, 0, 0, 0.35))
-	g.draw_circle(c, rr - 3, Color(col, col.a * (1.3 if pressed else 1.0)))
-	g.draw_arc(c, rr - 2, 0, TAU, 48, Color(1, 1, 1, 0.25), 2.5, true)
-	U.draw_icon(g, ic, c, rr * 0.8, U.INK if col.a < 0.5 else Color("05070d"))
+func _round_btn(c: Vector2, r: float, ic: String, col: Color, pressed: bool, _label: String, item_id: String = "") -> void:
+	var rad := int(r / 3.0)
+	var fill := col.lightened(0.15) if pressed else col
+	var off := Vector2(0, 3) if pressed else Vector2.ZERO
+	g.draw_texture_rect(U.disc_tex(Color(0, 0, 0, 0.35), rad), Rect2((c - Vector2(r, r) + Vector2(0, 6)).round(), Vector2(rad * 6, rad * 6)), false)
+	g.draw_texture_rect(U.disc_tex(fill, rad), Rect2((c - Vector2(r, r) + off).round(), Vector2(rad * 6, rad * 6)), false)
+	var t: Texture2D = ART.item(item_id) if item_id != "" else null
+	if t:
+		var k := floorf(r * 1.1 / t.get_width())
+		var s := Vector2(t.get_width(), t.get_height()) * maxf(k, 1.0)
+		g.draw_texture_rect(t, Rect2((c + off - s * 0.5).round(), s), false)
+	else:
+		U.draw_icon(g, ic, c + off, r * 0.8, U.INK)
+
+
+## Segmented pixel bar with an icon badge on the left.
+func _seg_bar(at: Vector2, w: float, frac: float, col: Color, ic: String, label: String) -> void:
+	var h := 30.0
+	var box := Rect2(at + Vector2(24, 3), Vector2(w, h))
+	g.draw_style_box(U.pixbox(Color(0.07, 0.04, 0.035, 0.92), Color("5a3e2c"), 1, 0, true, 1), box)
+	var inner := Rect2(box.position + Vector2(9, 9), box.size - Vector2(18, 18))
+	var fw := floorf(inner.size.x * clampf(frac, 0.0, 1.0) / 3.0) * 3.0
+	g.draw_rect(Rect2(inner.position, Vector2(fw, inner.size.y)), col)
+	g.draw_rect(Rect2(inner.position, Vector2(fw, 3)), col.lightened(0.4))
+	g.draw_rect(Rect2(inner.position + Vector2(0, inner.size.y - 3), Vector2(fw, 3)), col.darkened(0.35))
+	var seg := 24.0
+	var x := inner.position.x + seg
+	while x < inner.end.x - 1.0:
+		g.draw_rect(Rect2(Vector2(x - 3, inner.position.y), Vector2(3, inner.size.y)), Color(0, 0, 0, 0.35))
+		x += seg
+	# badge
+	var bd := Rect2(at, Vector2(36, 36))
+	g.draw_style_box(U.pixbox(Color("3a2a20"), Color("8a6446"), 1, 0, true, 1), bd)
+	U.draw_icon(g, ic, bd.get_center(), 21, col.lightened(0.25))
+	if label != "":
+		U.text_c(g, U.font("bold"), label, box.get_center() + Vector2(6, 0), 18, U.INK, 5, U.OUT)
 
 
 func _pill(c: Vector2, label: String) -> void:
 	var f := U.font("bold")
 	var w := f.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 22).x + 48
 	var r := Rect2(c - Vector2(w * 0.5, 30), Vector2(w, 60))
-	g.draw_style_box(U.box(U.GOLD, Color(1, 1, 1, 0.3), 30, 2), r)
+	g.draw_style_box(U.grad_box(U.GOLD, U.GOLD), r)
 	U.text_c(g, f, label, c, 22, Color("1a1206"))

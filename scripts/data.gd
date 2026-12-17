@@ -2,7 +2,8 @@ extends RefCounted
 ## All game content: biomes, tiles, items, recipes, creatures, bosses, story.
 ## Tables that follow a pattern (gear tiers, ores) are built in _static_init().
 
-const TS := 56.0 # pixels per tile
+const TS := 48.0 # pixels per tile (16 art pixels at 3x)
+const PIX := 3.0 # screen pixels per art pixel
 const CH := 16 # tiles per chunk side
 const HEARTH_SAFE := 10.0
 
@@ -181,6 +182,21 @@ const SKILLS := [
 	{"id": "foraging", "n": "Foraging", "i": "sprout", "d": "+3% chance of double harvests per level", "stat": "forage", "per": 3.0},
 	{"id": "explorer", "n": "Explorer", "i": "compass", "d": "+1.5% move speed per level", "stat": "speedp", "per": 1.5},
 ]
+
+## Starting backgrounds picked at character creation: a small lasting perk plus starting kit.
+const BACKGROUNDS := [
+	{"id": "delver", "n": "Delver", "i": "pickaxe", "d": "Mining power +15%. Starts with extra torches.", "stats": {"minep": 15.0}, "kit": {"torch": 6}},
+	{"id": "warden", "n": "Warden", "i": "shield", "d": "Max health +20 and armour +10%.", "stats": {"maxhp": 20.0, "armorp": 10.0}, "kit": {}},
+	{"id": "duelist", "n": "Duelist", "i": "sword", "d": "Melee damage +12% and crit chance +5%.", "stats": {"meleep": 12.0, "crit": 5.0}, "kit": {}},
+	{"id": "forager", "n": "Forager", "i": "sprout", "d": "Hunger drains 30% slower. Starts with food.", "stats": {"hunger": 30.0, "forage": 10.0}, "kit": {"glowcap": 6}},
+	{"id": "wayfarer", "n": "Wayfarer", "i": "footprints", "d": "Move speed +8% and +1 light radius.", "stats": {"speedp": 8.0, "light": 1.0}, "kit": {}},
+	{"id": "scholar", "n": "Scholar", "i": "book-open", "d": "All skills gain 15% more experience.", "stats": {"xpp": 15.0}, "kit": {}},
+]
+
+const SKIN_TONES := ["ffe0c4", "f0c8a0", "d8a47c", "b57a52", "8a5434", "5e3822"]
+const HAIR_COLS := ["2a1c14", "6a3a20", "b0702c", "e6c466", "d9d2c4", "b8342c", "3c5ab8", "6a3c9c"]
+const CLOTH_COLS := ["3a7ab8", "b8443a", "4a8a3c", "c8963a", "6a4aa0", "3a3a44", "d8d0c0", "2a8a8a"]
+const HAIR_STYLES := ["Short", "Long", "Bun", "Spiky"]
 
 # ---------------- built tables ----------------
 static var ITEMS := {}

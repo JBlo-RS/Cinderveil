@@ -2,6 +2,7 @@ extends Node
 ## Plays the game headless: walks, mines, fights, crafts, opens every menu,
 ## wakes and beats every boss, saves and loads. Prints SMOKE DONE, failures: N.
 
+const ART = preload("res://scripts/art.gd")
 const D = preload("res://scripts/data.gd")
 const PLAY = preload("res://scripts/play.gd")
 
@@ -166,12 +167,21 @@ func _ready() -> void:
 	var path := Game.SAVE
 	var had := FileAccess.file_exists(path)
 	var backup := FileAccess.get_file_as_string(path) if had else ""
+	# hunger, food and backgrounds
+	check(Game.food_value("glowcap") > 0.0 and Game.food_value("glow_soup") > Game.food_value("glowcap"), "meals fill more than raw food")
+	Game.s["bg"] = "warden"
+	Game._dirty = true
+	check(float(Game.stats()["maxhp"]) >= 120.0, "warden background adds health")
+	Game.s["look"] = {"hair": 2, "skin": "8a5434", "hc": "b8342c", "shirt": "4a8a3c", "pants": "3a3a44"}
+	check(ART.player(Game.s["look"], "side", 2) != null, "player sprite composites")
+	Game.s["food"] = 42.5
 	Game.world.set_block(5, 5, D.bid("torch"))
 	Game.save_game()
 	var inv_before: int = Game.count("copper_bar")
 	check(Game.load_game(), "load game")
 	check(Game.count("copper_bar") == inv_before, "inventory survives save")
 	check(Game.world.block(5, 5) == D.bid("torch"), "world edit survives save")
+	check(absf(float(Game.s["food"]) - 42.5) < 0.01 and Game.s["bg"] == "warden", "hunger and background survive save")
 	if had:
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		f.store_string(backup)

@@ -54,6 +54,13 @@ func _ready() -> void:
 	await frames(30)
 	await snap("title")
 	m.queue_free()
+	var cr := preload("res://scripts/creator.gd").new()
+	add_child(cr)
+	await frames(30)
+	await snap("creator")
+	cr._pick_bg("forager")
+	cr._finish()
+	cr.queue_free()
 	await frames(2)
 	Game.s["pending"] = []
 	play = PLAY.new()

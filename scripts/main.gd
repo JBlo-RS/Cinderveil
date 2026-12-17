@@ -4,6 +4,7 @@ extends Node
 const U = preload("res://scripts/util.gd")
 const ART = preload("res://scripts/art.gd")
 const PLAY = preload("res://scripts/play.gd")
+const CREATOR = preload("res://scripts/creator.gd")
 
 var title: Control
 var t := 0.0
@@ -36,7 +37,7 @@ func _title() -> void:
 	title.add_child(v)
 	var has_save := float(Game.s.get("time", 0.0)) > 5.0
 	var b := _button("Continue" if has_save else "Begin", Color("ffb04a"))
-	b.pressed.connect(_start)
+	b.pressed.connect(_start if has_save or not Game.s.get("look", {}).is_empty() else _create)
 	v.add_child(b)
 	var l := Label.new()
 	l.text = "Time played: %s" % U.fmt_time(float(Game.s["time"])) if has_save else "A new world awaits"
@@ -52,7 +53,7 @@ func _button(text: String, col: Color) -> Button:
 	b.text = text
 	b.custom_minimum_size = Vector2(320, 74)
 	b.add_theme_font_override("font", U.font("display"))
-	b.add_theme_font_size_override("font_size", 26)
+	b.add_theme_font_size_override("font_size", 37)
 	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
 		b.add_theme_color_override(k, Color("1a0f06"))
 	b.add_theme_stylebox_override("normal", U.grad_box(col, col.lightened(0.25), 36))
@@ -60,6 +61,18 @@ func _button(text: String, col: Color) -> Button:
 	b.add_theme_stylebox_override("pressed", U.grad_box(col.darkened(0.1), col, 36))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	return b
+
+
+func _create() -> void:
+	Sfx.play("click")
+	title.queue_free()
+	title = null
+	var c := CREATOR.new()
+	add_child(c)
+	c.done.connect(func():
+		c.queue_free()
+		Sfx.play("teleport")
+		add_child(PLAY.new()))
 
 
 func _start() -> void:
@@ -86,12 +99,15 @@ func _draw_title() -> void:
 	title.draw_texture_rect(g, Rect2(c - Vector2(220, 220) * pulse, Vector2(440, 440) * pulse), false, Color(1.0, 0.7, 0.35, 0.45))
 	var ht := ART.tex("res://art/obj/hearth.png")
 	if ht:
-		title.draw_texture_rect(ht, Rect2(c - Vector2(150, 175), Vector2(300, 300)), false)
+		var k := 6.0
+		var s := Vector2(ht.get_width(), ht.get_height()) * k
+		title.draw_texture_rect(ht, Rect2((c - Vector2(s.x * 0.5, s.y * 0.62)).round(), s), false)
 	for e in embers:
 		var y: float = fmod(e[1] - t * e[2] + 1.0, 1.0)
 		var x: float = e[0] + sin(t * 0.7 + e[4] * 9.0) * 0.02
 		var a := clampf((1.0 - y) * 1.2, 0.0, 1.0) * (0.5 + 0.5 * sin(t * 3.0 + e[4] * 20.0))
-		title.draw_circle(Vector2(x * sz.x, y * sz.y), e[3], Color(1.0, 0.6, 0.25, a))
+		var es := 3.0 if e[3] < 2.8 else 6.0
+		title.draw_rect(Rect2((Vector2(x * sz.x, y * sz.y) / 3.0).round() * 3.0, Vector2(es, es)), Color(1.0, 0.6, 0.25, a))
 	var f := U.font("display")
-	U.text_c(title, f, "CINDERVEIL", Vector2(sz.x * 0.5, sz.y * 0.16), 78, Color("ffe2c0"), 14, Color(0.25, 0.08, 0.0, 0.8))
+	U.text_c(title, f, "CINDERVEIL", Vector2(sz.x * 0.5, sz.y * 0.16), 112, Color("ffe2c0"), 18, Color(0.25, 0.08, 0.0, 0.9))
 	U.text_c(title, U.font("body"), "Relight the hearth. Reclaim the dark.", Vector2(sz.x * 0.5, sz.y * 0.16 + 66), 24, Color(1.0, 0.75, 0.5, 0.85))

@@ -12,6 +12,7 @@ const TS := D.TS
 const CH := 16
 const FLOW_R := 22
 const PR := 0.3 # player radius in tiles
+const HUNGER := 0.11 # food lost per second
 
 
 class Mob:
@@ -109,6 +110,7 @@ var swing_cd := 0.0
 var swing_t := 0.0
 var swing_dir := Vector2.DOWN
 var swing_kind := "pick"
+var hungry_warned := false
 var dash_t := 0.0
 var dash_cd := 0.0
 var dash_v := Vector2.ZERO
@@ -409,13 +411,25 @@ func _player(dt: float, st: Dictionary) -> void:
 	potion_cd = maxf(0.0, potion_cd - dt)
 	deny_t = maxf(0.0, deny_t - dt)
 	var mhp: float = st["maxhp"]
-	hp = minf(mhp, hp + mhp * float(st["regen"]) / 100.0 * dt)
+	# hunger: a full belly heals, an empty one stops regen and slows you down
+	var food: float = maxf(0.0, float(Game.s.get("food", 100.0)) - dt * HUNGER * (1.0 - float(st.get("hunger", 0.0)) / 100.0))
+	Game.s["food"] = food
+	if food > 0.0:
+		var bonus := 0.5 if food >= 60.0 else 0.0
+		hp = minf(mhp, hp + mhp * (float(st["regen"]) + bonus) / 100.0 * dt)
+	if food < 20.0 and not hungry_warned:
+		hungry_warned = true
+		hud.toast("You're getting hungry. Eat something.", U.GOLD)
+	elif food >= 30.0:
+		hungry_warned = false
 	var mv := move
 	if mv.length() > 1.0:
 		mv = mv.normalized()
 	if mv.length() > 0.15:
 		face = mv.normalized()
 	var spd: float = st["speed"] * TS
+	if food <= 0.0:
+		spd *= 0.85
 	var gnd: Dictionary = D.GROUNDS[world.ground(floori(pp.x / TS), floori(pp.y / TS))]
 	if gnd["id"] == "water":
 		spd *= 0.6
@@ -692,9 +706,11 @@ func use_item() -> void:
 				hud.toast("Tonic ready in %ds" % ceili(potion_cd), U.MUT)
 				return
 			var mhp: float = Game.stats()["maxhp"]
-			if k == "food" and not I.has("buff") and hp >= mhp - 0.5:
-				hud.toast("You're already full of health.", U.MUT)
+			var fill := Game.food_value(it["id"]) if k == "food" else 0.0
+			if k == "food" and not I.has("buff") and hp >= mhp - 0.5 and float(Game.s["food"]) >= 96.0:
+				hud.toast("You're full.", U.MUT)
 				return
+			Game.s["food"] = minf(100.0, float(Game.s["food"]) + fill)
 			hp = minf(mhp, hp + mhp * float(I["heal"]))
 			if k == "potion":
 				potion_cd = 10.0
@@ -1733,10 +1749,27 @@ func _fx(dt: float) -> void:
 
 # ---------------- drawing ----------------
 
+## Blocky pixel shadow: two stacked bars.
 func _shadow(ci: CanvasItem, at: Vector2, w: float) -> void:
-	ci.draw_set_transform(at, 0.0, Vector2(1.0, 0.4))
-	ci.draw_circle(Vector2.ZERO, w, Color(0, 0, 0, 0.35))
-	ci.draw_set_transform(Vector2.ZERO)
+	var P := D.PIX
+	var hw := maxf(P * 2.0, floorf(w / P) * P)
+	var x := roundf(at.x / P) * P
+	var y := roundf(at.y / P) * P
+	ci.draw_rect(Rect2(Vector2(x - hw, y - P), Vector2(hw * 2.0, P * 2.0)), Color(0, 0, 0, 0.32))
+	ci.draw_rect(Rect2(Vector2(x - hw + P, y - P * 2.0), Vector2(hw * 2.0 - P * 2.0, P * 4.0)), Color(0, 0, 0, 0.18))
+
+
+## Draws a pixel sprite at its native size (art pixels x PIX), bottom-centred on foot.
+func _sprite(ci: CanvasItem, t: Texture2D, foot: Vector2, flip: bool = false, col: Color = Color.WHITE) -> void:
+	var P := D.PIX
+	var w := t.get_width() * P
+	var h := t.get_height() * P
+	var pos := Vector2(roundf((foot.x - w * 0.5) / P) * P, roundf((foot.y - h) / P) * P)
+	if flip:
+		ci.draw_set_transform(Vector2(pos.x * 2.0 + w, 0), 0.0, Vector2(-1, 1))
+	ci.draw_texture_rect(t, Rect2(pos, Vector2(w, h)), false, col)
+	if flip:
+		ci.draw_set_transform(Vector2.ZERO)
 
 
 func _draw_ents() -> void:
@@ -1754,28 +1787,30 @@ func _draw_ents() -> void:
 	# aim highlight
 	if aim_ok and dead_t <= 0.0:
 		var r := Rect2(Vector2(aim_cell) * TS, Vector2(TS, TS))
-		ci.draw_rect(r.grow(-2), Color(1, 1, 1, 0.5), false, 2.0)
+		_brackets(ci, r, Color(1, 1, 1, 0.75))
 		var B: Dictionary = D.BLOCKS[world.block(aim_cell.x, aim_cell.y)]
 		var dm: float = world.dmg.get(aim_cell, 0.0)
 		if dm > 0.0 and float(B["hp"]) > 0.0:
 			var k := clampf(dm / float(B["hp"]), 0.0, 1.0)
-			ci.draw_rect(Rect2(r.position + Vector2(6, TS - 10), Vector2((TS - 12) * k, 4)), U.AC)
+			var P := D.PIX
+			ci.draw_rect(Rect2(r.position + Vector2(P * 2, TS - P * 4), Vector2(TS - P * 4, P * 2)), Color(0, 0, 0, 0.7))
+			ci.draw_rect(Rect2(r.position + Vector2(P * 2, TS - P * 4), Vector2(floorf((TS - P * 4) * k / P) * P, P * 2)), U.GOLD)
 	var sel = Game.selected()
 	if sel != null and Game.item(sel["id"]).get("k") == "place" and place_ok and dead_t <= 0.0:
 		var pr := Rect2(Vector2(place_cell) * TS, Vector2(TS, TS))
-		ci.draw_rect(pr.grow(-3), Color(U.AC, 0.18))
-		ci.draw_rect(pr.grow(-3), Color(U.AC, 0.7), false, 2.0)
+		ci.draw_rect(pr, Color(U.AC, 0.16))
+		_brackets(ci, pr, Color(U.AC, 0.9))
 	# drops
 	for d: Drop in drops:
 		var t: Texture2D = ART.item(d.id)
-		var s := TS * 0.5
-		_shadow(ci, d.p + Vector2(0, s * 0.35), s * 0.3)
-		var bob := sin(d.t * 4.0) * 3.0 - d.z * 0.3
-		var r := Rect2(d.p - Vector2(s, s) * 0.5 + Vector2(0, bob - 6), Vector2(s, s))
+		var s := 32.0
+		_shadow(ci, d.p + Vector2(0, s * 0.3), D.PIX * 2.0)
+		var bob := roundf((sin(d.t * 4.0) * 3.0 - d.z * 0.3) / 2.0) * 2.0
+		var r := Rect2((d.p - Vector2(s, s) * 0.5 + Vector2(0, bob - 6)).round(), Vector2(s, s))
 		if t:
 			ci.draw_texture_rect(t, r, false)
 		else:
-			ci.draw_circle(r.get_center(), s * 0.3, Color(Game.item(d.id)["c"]))
+			ci.draw_rect(Rect2(r.get_center() - Vector2(6, 6), Vector2(12, 12)), Color(Game.item(d.id)["c"]))
 	# creatures and player sorted by height on screen
 	var list := []
 	for m: Mob in mobs:
@@ -1791,8 +1826,13 @@ func _draw_ents() -> void:
 	var g := ART.glow()
 	for s: Shot in shots:
 		var rr: float = s.r * TS
-		ci.draw_texture_rect(g, Rect2(s.p - Vector2(rr, rr) * 2.5, Vector2(rr, rr) * 5.0), false, Color(s.col, 0.55))
-		ci.draw_circle(s.p, rr * 0.8, s.col.lightened(0.5))
+		ci.draw_texture_rect(g, Rect2(s.p - Vector2(rr, rr) * 2.5, Vector2(rr, rr) * 5.0), false, Color(s.col, 0.45))
+		var P := D.PIX
+		var q := (s.p / P).round() * P
+		var hs := maxf(P, floorf(rr * 0.8 / P) * P)
+		ci.draw_rect(Rect2(q - Vector2(hs + P, hs), Vector2(hs * 2.0 + P * 2.0, hs * 2.0)), s.col)
+		ci.draw_rect(Rect2(q - Vector2(hs, hs + P), Vector2(hs * 2.0, hs * 2.0 + P * 2.0)), s.col)
+		ci.draw_rect(Rect2(q - Vector2(hs, hs), Vector2(hs * 2.0, hs * 2.0)), s.col.lightened(0.55))
 	# boss beam
 	if boss and boss.state == "beam":
 		var bd := Vector2(cos(boss.beam_a), sin(boss.beam_a))
@@ -1804,18 +1844,20 @@ func _draw_ents() -> void:
 
 
 func _draw_mob(ci: CanvasItem, m: Mob) -> void:
+	var P := D.PIX
 	if m.hidden:
 		var rr := m.r * TS
-		ci.draw_circle(m.p, rr * 0.6, Color(0, 0, 0, 0.3))
+		_shadow(ci, m.p, rr * 0.6)
 		for i in 3:
 			var a := m.anim * 3.0 + i * 2.1
-			ci.draw_circle(m.p + Vector2(cos(a), sin(a)) * rr * 0.5, 5.0, Color(m.def["c"]).darkened(0.3))
+			var q := ((m.p + Vector2(cos(a), sin(a)) * rr * 0.5) / P).round() * P
+			ci.draw_rect(Rect2(q, Vector2(P * 2, P * 2)), Color(m.def["c"]).darkened(0.3))
 		return
-	var size := m.r * TS * 2.7
 	var t: Texture2D = ART.boss(m.id) if m.boss else ART.mob(m.id)
-	var bob := sin(m.anim * (9.0 if m.v.length() > 1.0 else 2.5)) * size * 0.03
-	var squash := 1.0 + sin(m.anim * 9.0) * 0.04 if m.v.length() > 1.0 else 1.0
-	_shadow(ci, m.p + Vector2(0, size * 0.32), size * 0.32)
+	var moving := m.v.length() > 1.0
+	var bob := -absf(sin(m.anim * 9.0)) * P * (2.0 if m.boss else 1.0) if moving else (-P if fmod(m.anim, 1.2) < 0.6 else 0.0)
+	var foot := m.p + Vector2(0, m.r * TS * 0.75)
+	_shadow(ci, foot, m.r * TS * 0.75)
 	var col := Color.WHITE
 	if m.hit_t > 0.0:
 		col = Color(3, 3, 3)
@@ -1823,56 +1865,84 @@ func _draw_mob(ci: CanvasItem, m: Mob) -> void:
 		col = Color(0.6, 0.85, 1.4)
 	if m.state == "wind":
 		col = col * Color(1.4, 0.8, 0.8)
-	ci.draw_set_transform(m.p + Vector2(0, bob - size * 0.12), 0.0, Vector2(m.face * squash, 1.0 / squash))
 	if t:
-		ci.draw_texture_rect(t, Rect2(-Vector2(size, size) * 0.5, Vector2(size, size)), false, col)
+		_sprite(ci, t, foot + Vector2(0, bob), m.face < 0.0, col)
+		var size := t.get_height() * P
+		if not m.boss and m.hp < m.mhp:
+			var w := maxf(P * 8, floorf(m.r * TS * 1.6 / P) * P)
+			var at := (Vector2(m.p.x - w * 0.5, foot.y - size - P * 3) / P).round() * P
+			ci.draw_rect(Rect2(at - Vector2(P, P), Vector2(w + P * 2, P * 3)), Color(0.06, 0.03, 0.04))
+			ci.draw_rect(Rect2(at, Vector2(floorf(w * clampf(m.hp / m.mhp, 0.0, 1.0) / P) * P, P)), U.BAD)
 	else:
-		ci.draw_circle(Vector2.ZERO, m.r * TS, Color(m.def["c"]) * col)
-		ci.draw_circle(Vector2(m.r * TS * 0.35, -m.r * TS * 0.2), m.r * TS * 0.18, Color.WHITE)
-	ci.draw_set_transform(Vector2.ZERO)
-	if not m.boss and m.hp < m.mhp:
-		var w := m.r * TS * 1.6
-		var at := m.p + Vector2(-w * 0.5, -size * 0.6)
-		ci.draw_rect(Rect2(at, Vector2(w, 5)), Color(0, 0, 0, 0.6))
-		ci.draw_rect(Rect2(at, Vector2(w * clampf(m.hp / m.mhp, 0.0, 1.0), 5)), U.BAD)
+		ci.draw_circle(m.p, m.r * TS, Color(m.def["c"]) * col)
+
+
+func _player_dir() -> String:
+	if absf(face.x) > absf(face.y) * 0.9:
+		return "side"
+	return "down" if face.y >= 0.0 else "up"
 
 
 func _draw_player(ci: CanvasItem) -> void:
-	if dead_t > 0.0:
+	if dead_t <= 0.0:
+		pass
+	else:
 		return
-	var size := TS * 1.25
-	var t: Texture2D = ART.mob("player")
+	var P := D.PIX
 	var moving := move.length() > 0.15
-	var bob := absf(sin(walk_t)) * -5.0 if moving else sin(t_total * 2.0) * 1.5
-	_shadow(ci, pp + Vector2(0, size * 0.3), size * 0.26)
-	var flip := -1.0 if face.x < -0.1 else 1.0
+	var dir := _player_dir()
+	var frame := (int(walk_t * 0.75) % 4) if moving else 0
+	var look: Dictionary = Game.s.get("look", ART.LOOK)
+	var t: Texture2D = ART.player(look, dir, frame)
+	var foot := pp + Vector2(0, PR * TS * 1.1)
+	_shadow(ci, foot, PR * TS * 0.9)
+	var flip := dir == "side" and face.x < 0.0
 	var col := Color(1, 1, 1, 0.45 if iframe > 0.0 and fmod(t_total, 0.16) < 0.08 else 1.0)
 	if dash_t > 0.0:
 		col = Color(1.3, 1.3, 1.6, 0.7)
-	# tool swing behind/in front
+	# tool swing
 	var tool_tex: Texture2D = null
-	var slot := swing_kind if swing_kind != "pick" else "pick"
-	var it = Game.s["eq"].get(slot)
+	var it = Game.s["eq"].get(swing_kind)
 	if it == null:
 		it = Game.s["eq"].get("pick")
 	if it != null:
 		tool_tex = ART.item(it["id"])
-	if swing_t > 0.0 and tool_tex and swing_kind != "ranged":
-		var k := 1.0 - swing_t / 0.22
-		var base_a := swing_dir.angle()
-		var a := base_a - 1.2 + k * 2.4
-		var hand := pp + Vector2(0, -size * 0.15)
-		ci.draw_arc(hand, TS * 0.95, base_a - 1.2, a, 16, Color(1, 1, 1, 0.25 * (1.0 - k)), TS * 0.3, true)
-		ci.draw_set_transform(hand + Vector2(cos(a), sin(a)) * TS * 0.55, a + PI * 0.25, Vector2.ONE)
-		ci.draw_texture_rect(tool_tex, Rect2(-Vector2(TS, TS) * 0.4, Vector2(TS, TS) * 0.8), false)
-		ci.draw_set_transform(Vector2.ZERO)
-	ci.draw_set_transform(pp + Vector2(0, bob - size * 0.2), 0.0, Vector2(flip, 1.0))
+	var hand := pp + Vector2(0, -TS * 0.15)
+	var behind := dir == "up"
+	var swinging := swing_t > 0.0 and tool_tex != null and swing_kind != "ranged"
+	if swinging and behind:
+		_draw_swing(ci, tool_tex, hand)
 	if t:
-		ci.draw_texture_rect(t, Rect2(-Vector2(size, size) * 0.5, Vector2(size, size)), false, col)
-	else:
-		ci.draw_circle(Vector2.ZERO, PR * TS * 1.2, Color("e8c8a0") * col)
-		ci.draw_circle(Vector2(6, -6), 4, Color.BLACK)
+		_sprite(ci, t, foot, flip, col)
+	if swinging and not behind:
+		_draw_swing(ci, tool_tex, hand)
+
+
+func _draw_swing(ci: CanvasItem, tool_tex: Texture2D, hand: Vector2) -> void:
+	var k := 1.0 - swing_t / 0.22
+	var base_a := swing_dir.angle()
+	var a := base_a - 1.2 + k * 2.4
+	# blocky motion streak
+	for i in 4:
+		var aa := lerpf(base_a - 1.2, a, i / 4.0)
+		var q := ((hand + Vector2(cos(aa), sin(aa)) * TS * 0.85) / D.PIX).round() * D.PIX
+		ci.draw_rect(Rect2(q, Vector2(D.PIX * 2, D.PIX * 2)), Color(1, 1, 1, 0.12 + 0.1 * i))
+	var s := tool_tex.get_width() * D.PIX
+	ci.draw_set_transform(hand + Vector2(cos(a), sin(a)) * TS * 0.5, a + PI * 0.25, Vector2.ONE)
+	ci.draw_texture_rect(tool_tex, Rect2(-Vector2(s, s) * 0.5, Vector2(s, s)), false)
 	ci.draw_set_transform(Vector2.ZERO)
+
+
+func _brackets(ci: CanvasItem, r: Rect2, col: Color) -> void:
+	var P := D.PIX
+	var L := P * 4
+	for c in [r.position, Vector2(r.end.x - P, r.position.y), Vector2(r.position.x, r.end.y - P), r.end - Vector2(P, P)]:
+		var sx := 1.0 if c.x <= r.position.x + 0.1 else -1.0
+		var sy := 1.0 if c.y <= r.position.y + 0.1 else -1.0
+		ci.draw_rect(Rect2(c, Vector2(P, P)), col)
+		for i in range(1, int(L / P)):
+			ci.draw_rect(Rect2(c + Vector2(sx * i * P, 0), Vector2(P, P)), col)
+			ci.draw_rect(Rect2(c + Vector2(0, sy * i * P), Vector2(P, P)), col)
 
 
 func _draw_fx() -> void:
@@ -1882,8 +1952,9 @@ func _draw_fx() -> void:
 			ci.draw_line(p["p"], p["to"], Color(p["c"], p["t"] / 0.15), 3.0)
 			continue
 		var a := clampf(p["t"] * 2.0, 0.0, 1.0)
-		ci.draw_rect(Rect2(p["p"] - Vector2(p["s"], p["s"]) * 0.5, Vector2(p["s"], p["s"])), Color(p["c"], a))
+		var s := D.PIX * (2.0 if p["s"] > 3.5 else 1.0)
+		ci.draw_rect(Rect2(((p["p"] - Vector2(s, s) * 0.5) / D.PIX).round() * D.PIX, Vector2(s, s)), Color(p["c"], a))
 	var f := U.font("bold")
 	for t in texts:
 		var a := clampf(t["life"] * 2.0, 0.0, 1.0)
-		U.text_c(ci, f, t["t"], t["p"], 26 if t["big"] else 20, Color(t["c"], a), 4, Color(0, 0, 0, 0.7 * a))
+		U.text_c(ci, f, t["t"], t["p"].round(), 32 if t["big"] else 24, Color(t["c"], a), 6, Color(0.05, 0.02, 0.03, a))

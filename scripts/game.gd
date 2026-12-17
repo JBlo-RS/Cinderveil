@@ -52,6 +52,7 @@ func fresh(seed: int) -> Dictionary:
 		"eq": {"pick": {"id": "pick_0", "n": 1, "lv": 0}}, "sel": 0, "bosses": {}, "echo": {}, "sk": sk, "relics": [],
 		"quests": [], "qdone": 0, "buff": {}, "story": {}, "pending": ["intro"], "st": {}, "rings": [0],
 		"settings": {"sfx": true, "music": true, "vib": true, "shake": true}, "world": {},
+		"food": 100.0, "look": {}, "bg": "",
 	}
 
 
@@ -64,6 +65,16 @@ func new_game(seed: int) -> void:
 	ensure_quests()
 	_dirty = true
 	changed.emit()
+
+
+## How much hunger an item restores: cooked meals fill you up, raw food a little.
+func food_value(id: String) -> float:
+	var I: Dictionary = item(id)
+	if I.get("k") != "food":
+		return 0.0
+	if I.has("buff"):
+		return 45.0
+	return 18.0
 
 
 func setting(k: String) -> bool:
@@ -353,7 +364,11 @@ func stats() -> Dictionary:
 	var f := {"melee": 0.0, "ranged": 0.0, "mine": 0.0, "armor": 0.0, "maxhp": 0.0, "speedp": 0.0, "light": 0.0, "regen": 0.0,
 		"luck": 0.0, "dmgp": 0.0, "minep": 0.0, "mspeed": 0.0, "armorp": 0.0, "crit": 5.0, "critd": 50.0, "allp": 0.0, "xpp": 0.0,
 		"thorns": 0.0, "poison": 0.0, "burn": 0.0, "chain": 0.0, "freeze": 0.0, "pierce": 0.0, "arc": 0.0, "meleep": 0.0,
-		"rangedp": 0.0, "forage": 0.0}
+		"rangedp": 0.0, "forage": 0.0, "hunger": 0.0}
+	for bgd in D.BACKGROUNDS:
+		if bgd["id"] == s.get("bg", ""):
+			for k in bgd["stats"]:
+				f[k] = float(f.get(k, 0.0)) + float(bgd["stats"][k])
 	for slot in EQ_SLOTS:
 		var it = s["eq"].get(slot)
 		if it == null:

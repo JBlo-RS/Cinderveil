@@ -17,6 +17,8 @@ var front: DirectionalLight3D
 var noise := FastNoiseLite.new()
 var rng := RandomNumberGenerator.new()
 var only := ""
+const SS := 4
+var id_pass := false
 var made: Array[String] = []
 
 
@@ -29,7 +31,6 @@ func _ready() -> void:
 	vp.transparent_bg = true
 	vp.own_world_3d = true
 	vp.msaa_3d = Viewport.MSAA_8X
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	add_child(vp)
 	stage = Node3D.new()
@@ -94,7 +95,8 @@ func shot(node: Node3D, path: String, px: int, size: float = 2.6, mode: String =
 		return
 	if py < 0:
 		py = px
-	vp.size = Vector2i(px, py)
+	var pixel := mode in ["side", "char", "mob"]
+	vp.size = Vector2i(px, py) * (SS if pixel else 1)
 	cam.size = size
 	cam.keep_aspect = Camera3D.KEEP_WIDTH if mode == "face" else Camera3D.KEEP_HEIGHT
 	match mode:
@@ -102,6 +104,10 @@ func shot(node: Node3D, path: String, px: int, size: float = 2.6, mode: String =
 			cam.look_at_from_position(Vector3(0, 10, 0.001), Vector3.ZERO, Vector3(0, 0, -1))
 		"face":
 			cam.look_at_from_position(Vector3(0, 0, 10), Vector3.ZERO)
+		"char":
+			cam.look_at_from_position(Vector3(0, 3.2, 8.8), Vector3.ZERO)
+		"mob":
+			cam.look_at_from_position(Vector3(0, 5.6, 7.0), Vector3.ZERO)
 		_:
 			cam.look_at_from_position(Vector3(0, 8.0, 4.6), Vector3.ZERO)
 	front.light_energy = 1.5 if mode == "face" else 0.0
@@ -112,8 +118,10 @@ func shot(node: Node3D, path: String, px: int, size: float = 2.6, mode: String =
 	img.convert(Image.FORMAT_RGBA8)
 	if mode == "top" or mode == "face":
 		_opaque(img)
+	elif id_pass:
+		img = pixelize_ids(img, SS)
 	else:
-		_fix_alpha(img)
+		img = pixelize(img, SS)
 	img.save_png(path)
 	made.append(path)
 	stage.remove_child(node)
@@ -121,6 +129,101 @@ func shot(node: Node3D, path: String, px: int, size: float = 2.6, mode: String =
 
 
 ## Viewport output is premultiplied; undo it so edges are not dark.
+## Turns a supersampled render into pixel art: box-filter each SSxSS block, hard alpha,
+## a gentle colour boost, then a dark outline coloured from the pixel it surrounds.
+func pixelize(src: Image, ss: int) -> Image:
+	var w := src.get_width() / ss
+	var h := src.get_height() / ss
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	var n := float(ss * ss)
+	for y in h:
+		for x in w:
+			var r := 0.0
+			var g := 0.0
+			var b := 0.0
+			var a := 0.0
+			for j in ss:
+				for i in ss:
+					var c := src.get_pixel(x * ss + i, y * ss + j)
+					r += c.r
+					g += c.g
+					b += c.b
+					a += c.a
+			if a / n < 0.42:
+				continue
+			var col := Color(minf(r / a, 1.0), minf(g / a, 1.0), minf(b / a, 1.0), 1.0)
+			# more saturation and contrast, then snap to a coarse palette
+			var hsv_s := minf(col.s * 1.18, 1.0)
+			var hsv_v := clampf((col.v - 0.5) * 1.12 + 0.52, 0.0, 1.0)
+			col = Color.from_hsv(col.h, hsv_s, hsv_v)
+			col = Color(snappedf(col.r, 1.0 / 24.0), snappedf(col.g, 1.0 / 24.0), snappedf(col.b, 1.0 / 24.0), 1.0)
+			out.set_pixel(x, y, col)
+	var res := out.duplicate()
+	for y in h:
+		for x in w:
+			if out.get_pixel(x, y).a > 0.0:
+				continue
+			var best := Color(0, 0, 0, 0)
+			for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+				var q: Vector2i = Vector2i(x, y) + d
+				if q.x < 0 or q.y < 0 or q.x >= w or q.y >= h:
+					continue
+				var c := out.get_pixel(q.x, q.y)
+				if c.a > 0.0:
+					best = c
+					break
+			if best.a > 0.0:
+				var o := best.darkened(0.72).lerp(Color("120a10"), 0.5)
+				o.a = 1.0
+				res.set_pixel(x, y, o)
+	return res
+
+
+## Colour-region mask for recolourable sprites: each pixel takes the region most of its
+## samples belong to. Regions: red skin, green hair, blue shirt, yellow trousers, magenta fixed.
+func pixelize_ids(src: Image, ss: int) -> Image:
+	var w := src.get_width() / ss
+	var h := src.get_height() / ss
+	var out := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0, 0, 0, 0))
+	var pal := [Color(1, 0, 0), Color(0, 1, 0), Color(0, 0, 1), Color(1, 1, 0), Color(1, 0, 1)]
+	var n := float(ss * ss)
+	for y in h:
+		for x in w:
+			var votes := [0, 0, 0, 0, 0]
+			var a := 0.0
+			for j in ss:
+				for i in ss:
+					var c := src.get_pixel(x * ss + i, y * ss + j)
+					a += c.a
+					if c.a < 0.5:
+						continue
+					var cr := c.r / c.a
+					var cg := c.g / c.a
+					var cb := c.b / c.a
+					var k := 4
+					if cr > 0.35 and cg > 0.35 and cb < 0.3:
+						k = 3
+					elif cr > 0.35 and cb > 0.35 and cg < 0.3:
+						k = 4
+					elif cr > cg and cr > cb:
+						k = 0
+					elif cg > cr and cg > cb:
+						k = 1
+					elif cb > cr and cb > cg:
+						k = 2
+					votes[k] += 1
+			if a / n < 0.42:
+				continue
+			var best := 4
+			for k in 5:
+				if votes[k] > votes[best]:
+					best = k
+			out.set_pixel(x, y, pal[best])
+	return out
+
+
 func _fix_alpha(img: Image) -> void:
 	for y in img.get_height():
 		for x in img.get_width():
@@ -148,7 +251,7 @@ func _contact_sheet() -> void:
 		var img := Image.load_from_file(ProjectSettings.globalize_path(made[i]))
 		var w := cell
 		var h := int(cell * img.get_height() / float(img.get_width()))
-		img.resize(w, h, Image.INTERPOLATE_LANCZOS)
+		img.resize(w, h, Image.INTERPOLATE_NEAREST)
 		sheet.blend_rect(img, Rect2i(0, 0, w, h), Vector2i((i % cols) * cell, (i / cols) * cell + (cell - h) / 2))
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build"))
 	sheet.save_png("res://build/art_sheet.png")
@@ -850,15 +953,15 @@ func tool_ranged(col: String, t: int) -> Node3D:
 		R.add_child(bow)
 		var cut := mi(box(1.2, 2.4, 1.0), std("000000"), Vector3(-0.85, 0, 0))
 		cut.visible = false
-		root.add_child(mi(cyl(0.015, 0.015, 1.9, 4), std("e8e0c8", 0.0, 0.5), Vector3(-0.55, 0, 0)))
-		root.add_child(mi(cyl(0.03, 0.03, 1.5, 6), wood, Vector3(0.05, 0, 0), Vector3(1, 0, 0)))
+		root.add_child(mi(cyl(0.045, 0.045, 1.9, 4), std("e8e0c8", 0.0, 0.5), Vector3(-0.55, 0, 0)))
+		root.add_child(mi(cyl(0.07, 0.07, 1.5, 6), wood, Vector3(0.05, 0, 0), Vector3(1, 0, 0)))
 		root.add_child(mi(prism(4, 0.08, 0.2, 0.15, 0.01), metal, Vector3(0.8, 0, 0), Vector3(1, 0, 0)))
 		# keep only the right half of the bow arc
 		R.remove_child(bow)
 		bow.free()
 		for i in 9:
 			var a := -1.2 + i * 0.3
-			root.add_child(mi(sph(8), wood if t < 4 else metal, Vector3(cos(a) * 0.45 - 0.55, sin(a) * 0.95, 0), Vector3.UP, Vector3(0.11, 0.2, 0.11)))
+			root.add_child(mi(sph(8), wood if t < 4 else metal, Vector3(cos(a) * 0.45 - 0.55, sin(a) * 0.95, 0), Vector3.UP, Vector3(0.2, 0.28, 0.2)))
 	root.rotation = Vector3(-1.05, 0, -0.7)
 	R.add_child(root)
 	return R
@@ -1298,44 +1401,122 @@ func boss(id: String) -> Node3D:
 
 # ---------------- bake list ----------------
 
+# ---------------- player ----------------
+
+const P_DIRS := ["down", "up", "side"]
+
+## Chibi adventurer. Tintable parts use mid grey (or flat ID colours on the id pass) so the
+## game can recolour skin, hair, shirt and trousers.
+func player_model(style: int, dir: String, f: int, ids: bool) -> Node3D:
+	var R := Node3D.new()
+	var body := Node3D.new()
+	R.add_child(body)
+	var grey := func(id_col: Color) -> Material:
+		if ids:
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = id_col
+			return m
+		return std("808080", 0.0, 0.75)
+	var fixed := func(col: String, metal: float = 0.0, rough: float = 0.6) -> Material:
+		if ids:
+			var m := StandardMaterial3D.new()
+			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			m.albedo_color = Color(1, 0, 1)
+			return m
+		return std(col, metal, rough)
+	var skin: Material = grey.call(Color(1, 0, 0))
+	var hair: Material = grey.call(Color(0, 1, 0))
+	var shirt: Material = grey.call(Color(0, 0, 1))
+	var pants: Material = grey.call(Color(1, 1, 0))
+	var boot: Material = fixed.call("3a2618")
+	var belt: Material = fixed.call("5a3a20")
+	var eye: Material = fixed.call("18101a", 0.0, 0.2)
+	var ph := f * PI * 0.5
+	var swing := sin(ph) * 0.55
+	body.position.y = -absf(sin(ph)) * 0.06
+	# legs swing from the hip
+	for side in [-1.0, 1.0]:
+		var hip := Node3D.new()
+		hip.position = Vector3(side * 0.17, -0.62, 0)
+		hip.rotation.x = swing * side
+		body.add_child(hip)
+		hip.add_child(mi(cyl(0.13, 0.12, 0.42, 12), pants, Vector3(0, -0.2, 0)))
+		hip.add_child(mi(box(0.24, 0.16, 0.34), boot, Vector3(0, -0.46, 0.05)))
+	body.add_child(mi(cyl(0.3, 0.36, 0.62, 18), shirt, Vector3(0, -0.32, 0)))
+	body.add_child(mi(torus(0.3, 0.38), belt, Vector3(0, -0.56, 0)))
+	for side in [-1.0, 1.0]:
+		var sh := Node3D.new()
+		sh.position = Vector3(side * 0.42, -0.08, 0)
+		sh.rotation.x = -swing * side
+		body.add_child(sh)
+		sh.add_child(mi(cyl(0.1, 0.09, 0.42, 10), shirt, Vector3(0, -0.2, 0)))
+		sh.add_child(mi(sph(12), skin, Vector3(0, -0.44, 0), Vector3.UP, Vector3.ONE * 0.2))
+	var head := Node3D.new()
+	head.position = Vector3(0, 0.5, 0)
+	body.add_child(head)
+	head.add_child(mi(sph(28), skin, Vector3.ZERO, Vector3.UP, Vector3(1.12, 1.04, 1.06)))
+	for side in [-1.0, 1.0]:
+		head.add_child(mi(sph(12), eye, Vector3(side * 0.2, -0.02, 0.52), Vector3.UP, Vector3(0.13, 0.2, 0.08)))
+	var cap := sph(28)
+	cap.is_hemisphere = true
+	head.add_child(mi(cap, hair, Vector3(0, 0.06, -0.04), Vector3(0, 1, -0.32), Vector3(1.2, 1.05, 1.2)))
+	head.add_child(mi(sph(16), hair, Vector3(0, 0.3, 0.38), Vector3.UP, Vector3(0.75, 0.28, 0.3)))
+	match style:
+		1:
+			head.add_child(mi(box(0.95, 0.75, 0.35), hair, Vector3(0, -0.3, -0.38)))
+			for side in [-1.0, 1.0]:
+				head.add_child(mi(box(0.2, 0.6, 0.4), hair, Vector3(side * 0.52, -0.25, -0.05)))
+		2:
+			head.add_child(mi(sph(16), hair, Vector3(0, 0.38, -0.45), Vector3.UP, Vector3.ONE * 0.42))
+		3:
+			for i in 6:
+				var a := -1.0 + i * 0.4
+				var dir3 := Vector3(sin(a) * 0.7, 1.0, -0.35 + cos(a) * 0.1)
+				head.add_child(mi(prism(4, 0.13, 0.45, 0.3, 0.02), hair, Vector3(sin(a) * 0.35, 0.45, -0.1), dir3))
+	match dir:
+		"up":
+			R.rotation.y = PI
+		"side":
+			R.rotation.y = PI * 0.5
+	return R
+
+
+func _bake_player() -> void:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://art/player"))
+	for style in 4:
+		for d in P_DIRS:
+			for f in 4:
+				var base := "res://art/player/s%d_%s_%d" % [style, d, f]
+				id_pass = false
+				await shot(player_model(style, d, f, false), base + ".png", 20, 3.0, "char", 24)
+				id_pass = true
+				await shot(player_model(style, d, f, true), base + "_id.png", 20, 3.0, "char", 24)
+				id_pass = false
+
+
+## Sprite sizes are in art pixels; 16 art pixels = one tile in game.
 func _bake_all() -> void:
-	# tiles
-	for B in D.BIOMES:
-		for v in 3:
-			await shot(ground_tile(B["floor"], v), "res://art/tiles/g_%s_%d.png" % [B["floor"], v], 128, 2.0, "top")
-			await shot(decal(B["floor"], v), "res://art/tiles/d_%s_%d.png" % [B["floor"], v], 96, 2.2, "side")
-	for g in ["lava", "water", "ice", "hearthstone", "arena", "floor_planks", "floor_flag"]:
-		for v in 3:
-			await shot(ground_tile(g, v), "res://art/tiles/g_%s_%d.png" % [g, v], 128, 2.0, "top")
-	for w in WALLS:
-		for v in 2:
-			await shot(wall_top(w, v), "res://art/tiles/w_%s_%d.png" % [w, v], 128, 2.0, "top")
-		await shot(wall_face(w), "res://art/tiles/f_%s.png" % w, 128, 2.0, "face", 44)
-	for r in D.BIOMES.size():
-		var M: Dictionary = D.METALS[r]
-		var G: Dictionary = D.GEMS[r]
-		await shot(ore_overlay(M["id"], M["c"], false), "res://art/tiles/ore_%s.png" % M["id"], 128, 2.4, "side")
-		await shot(ore_overlay(G["id"], G["c"], true), "res://art/tiles/ore_%s.png" % G["id"], 128, 2.4, "side")
-	# objects
-	var objs := ["torch", "lamp", "workbench", "furnace", "anvil", "cookpot", "alchemy", "arcane", "chest", "cache", "planter",
-		"waystone", "door", "pot", "roots", "fiberweed"]
+	var objs := {"torch": 16, "lamp": 20, "workbench": 24, "furnace": 24, "anvil": 22, "cookpot": 22, "alchemy": 24, "arcane": 26,
+		"chest": 20, "cache": 20, "planter": 18, "waystone": 24, "door": 18, "pot": 16, "roots": 18, "fiberweed": 16}
 	for o in objs:
-		await shot(obj(o), "res://art/obj/%s.png" % o, 128, 2.6)
-	await shot(obj("hearth"), "res://art/obj/hearth.png", 256, 2.8)
-	await shot(obj("wick"), "res://art/obj/wick.png", 256, 2.4)
+		await shot(obj(o), "res://art/obj/%s.png" % o, objs[o], 2.6)
+	await shot(obj("hearth"), "res://art/obj/hearth.png", 44, 2.8)
+	await shot(obj("wick"), "res://art/obj/wick.png", 24, 2.4)
 	for r in D.BIOMES.size():
-		await shot(obj("altar_%d" % r), "res://art/obj/altar_%d.png" % r, 192, 2.6)
-		await shot(obj("plant_" + D.BIOMES[r]["food"]), "res://art/obj/plant_%s.png" % D.BIOMES[r]["food"], 128, 2.4)
-		await shot(obj("rock_" + D.BIOMES[r]["id"]), "res://art/obj/rock_%s.png" % D.BIOMES[r]["id"], 128, 2.4)
-	# items
+		await shot(obj("altar_%d" % r), "res://art/obj/altar_%d.png" % r, 34, 2.6)
+		await shot(obj("plant_" + D.BIOMES[r]["food"]), "res://art/obj/plant_%s.png" % D.BIOMES[r]["food"], 16, 2.4)
+		await shot(obj("rock_" + D.BIOMES[r]["id"]), "res://art/obj/rock_%s.png" % D.BIOMES[r]["id"], 18, 2.4)
 	for id in D.ITEMS:
 		var I: Dictionary = D.ITEMS[id]
 		if I["k"] == "place" and id != "wall_wood" and id != "wall_brick":
 			continue
-		await shot(item(id), "res://art/items/%s.png" % id, 128, 2.4)
-	# creatures
-	await shot(creature("player"), "res://art/mobs/player.png", 160, 2.6)
+		await shot(item(id), "res://art/items/%s.png" % id, 16, 2.4)
+	await shot(creature("player"), "res://art/mobs/player.png", 20, 2.6)
+	await _bake_player()
 	for id in D.ENEMIES:
-		await shot(creature(id), "res://art/mobs/%s.png" % id, 160, 2.6)
+		var r: float = D.ENEMIES[id]["r"]
+		await shot(creature(id), "res://art/mobs/%s.png" % id, clampi(int(round(r * 16.0 * 2.7 / 2.0)) * 2, 14, 40), 2.6, "mob")
 	for id in D.BOSSES:
-		await shot(boss(id), "res://art/bosses/%s.png" % id, 256, 2.9)
+		var r: float = D.BOSSES[id].get("r", 1.4)
+		await shot(boss(id), "res://art/bosses/%s.png" % id, clampi(int(round(r * 16.0 * 2.6 / 2.0)) * 2, 40, 80), 2.9, "mob")

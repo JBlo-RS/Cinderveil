@@ -16,6 +16,8 @@ The sun-ember that warmed the underworld was swallowed by the Veilmother. Only a
 - Cook meals for long buffs, brew tonics, and plant crops in planters.
 - Build: walls, floors, doors, chests and waystones for fast travel.
 - Wick's requests, six skills, 36 relics, a journal and a full world map.
+- Create your character: name, hair, skin and clothes, plus a starting background with its own perk.
+- Hunger: keep fed to heal faster. Starving stops healing and slows you down. Cooked meals fill you more than raw food.
 
 ## Controls
 - Left half of the screen: move.
@@ -24,8 +26,10 @@ The sun-ember that warmed the underworld was swallowed by the Veilmother. Only a
 - Keyboard: WASD to move, J action, K use, Space dodge, E interact, I bag, M map, 1-6 hotbar.
 
 ## Building
-- Art is made of real 3D models, rendered to sprites by `tools/bake.gd`. To rebuild it: `godot --path . res://tools/bake.tscn --rendering-method forward_plus`.
+- Pixel art. Creatures, objects and items are 3D models rendered down to outlined 16-pixel sprites by `tools/bake.gd`: `godot --path . res://tools/bake.tscn --rendering-method forward_plus`. The player is baked as grey shading plus a colour mask, so the game can recolour it.
+- Ground and wall tiles are drawn pixel by pixel by `tools/pixel_tiles.gd`: `godot --headless --path . res://tools/pixel_tiles.tscn`.
+- Everything is drawn at 3 screen pixels per art pixel, with nearest filtering.
 - Tests: `res://tests/smoke.tscn` (headless playthrough), `res://tests/shots.tscn` (screenshots) and `res://tests/worldmap.tscn` (world overview).
 - To export, use the "Android" preset.
 
-Fonts: Outfit and Unbounded (SIL OFL). Icons: Lucide (ISC). See `assets/licenses`.
+Fonts: Pixelify Sans and Jersey 10 (SIL OFL). Icons: Lucide (ISC). See `assets/licenses`.

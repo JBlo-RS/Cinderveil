@@ -3,18 +3,20 @@ extends RefCounted
 
 const ICONS = preload("res://scripts/icons_data.gd")
 
-const INK := Color("eef3ff")
-const MUT := Color("8d97b5")
-const DIM := Color("4b5573")
-const BG := Color("05070d")
-const PANEL := Color(0.055, 0.07, 0.105, 0.86)
-const PANEL2 := Color(0.1, 0.12, 0.175, 0.92)
-const LINE := Color(1, 1, 1, 0.09)
-const AC := Color("36f1dc")
-const AC2 := Color("8a63ff")
-const GOLD := Color("ffcc4d")
-const BAD := Color("ff5470")
-const GOOD := Color("4cf0a0")
+const INK := Color("f6ead6")
+const MUT := Color("bba58a")
+const DIM := Color("6e5c4b")
+const BG := Color("0d0908")
+const PANEL := Color("231914")
+const PANEL2 := Color("3a2a20")
+const LINE := Color("6b4f3a")
+const OUT := Color("0e0806") # pixel outline
+const AC := Color("ffb347")
+const AC2 := Color("7a5cff")
+const GOLD := Color("ffd65a")
+const BAD := Color("e9473f")
+const GOOD := Color("8fe06a")
+const PX := 3 # screen pixels per UI art pixel
 
 const SUFFIX := ["", "K", "M", "B", "T", "Qa", "Qi", "Sx", "Sp", "Oc", "No", "Dc"]
 
@@ -35,17 +37,24 @@ static var _grads := {}
 
 # ---------------- fonts ----------------
 
+## Pixel fonts: Pixelify Sans for text, Jersey 10 for big titles. No smoothing.
 static func font(kind: String = "body") -> Font:
 	if _fonts.has(kind):
 		return _fonts[kind]
-	var path := "res://assets/fonts/Unbounded.ttf" if kind == "display" else "res://assets/fonts/Outfit.ttf"
+	var path := "res://assets/fonts/Jersey10.ttf" if kind == "display" else "res://assets/fonts/PixelifySans.ttf"
 	var base: FontFile = load(path)
+	base.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	base.hinting = TextServer.HINTING_NONE
+	base.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
 	var fv := FontVariation.new()
 	fv.base_font = base
-	var w := {"body": 500, "semi": 600, "bold": 700, "display": 700, "light": 400}
-	fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w.get(kind, 500)}
-	if kind == "display":
-		fv.spacing_glyph = 1
+	var ts := TextServerManager.get_primary_interface()
+	fv.opentype_features = {ts.name_to_tag("liga"): 0, ts.name_to_tag("clig"): 0, ts.name_to_tag("dlig"): 0}
+	if kind != "display":
+		var w := {"body": 500, "semi": 600, "bold": 700, "light": 400}
+		fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w.get(kind, 500)}
+	else:
+		fv.spacing_glyph = 2
 	_fonts[kind] = fv
 	return fv
 
@@ -58,9 +67,15 @@ static func icon(name: String) -> Texture2D:
 		n = "circle-dot"
 	if _icons.has(n):
 		return _icons[n]
+	# rasterise small with a thick stroke, snap to hard pixels, then blow up 3x
 	var img := Image.new()
-	img.load_svg_from_string(ICONS.SVG[n], 4.0)
-	img.generate_mipmaps()
+	img.load_svg_from_string(ICONS.SVG[n].replace("stroke-width='2'", "stroke-width='2.7'"), 0.75)
+	img.convert(Image.FORMAT_RGBA8)
+	for y in img.get_height():
+		for x in img.get_width():
+			var c := img.get_pixel(x, y)
+			img.set_pixel(x, y, Color(1, 1, 1, 1.0 if c.a > 0.42 else 0.0))
+	img.resize(img.get_width() * PX, img.get_height() * PX, Image.INTERPOLATE_NEAREST)
 	var t := ImageTexture.create_from_image(img)
 	_icons[n] = t
 	return t
@@ -111,74 +126,152 @@ static func glow() -> Texture2D:
 
 # ---------------- styles ----------------
 
-static func box(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 18, bw: int = 0, pad: int = 12) -> StyleBoxFlat:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = bg
-	sb.border_color = border
-	sb.set_border_width_all(bw)
-	sb.set_corner_radius_all(radius)
+## Pixel frame texture, drawn at 1x and blown up PX times: dark outline with clipped corners,
+## a bevelled border (light top-left, dark bottom-right) and a flat fill.
+static func frame_tex(fill: Color, border: Color, chamfer: int = 2, bevel: bool = true, bw: int = 1) -> ImageTexture:
+	var key := "fr|%s|%s|%d|%s|%d" % [fill.to_html(), border.to_html(), chamfer, bevel, bw]
+	if _grads.has(key):
+		return _grads[key]
+	var n := 12
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var hi := border.lightened(0.28)
+	var lo := border.darkened(0.35)
+	if border.a <= 0.01:
+		hi = Color(fill.lightened(0.18), fill.a)
+		lo = Color(fill.darkened(0.3), fill.a)
+	for y in n:
+		for x in n:
+			# distance into the shape from the nearest edge, with chamfered corners
+			var dx := mini(x, n - 1 - x)
+			var dy := mini(y, n - 1 - y)
+			if dx + dy < chamfer:
+				continue
+			var d := mini(dx, dy)
+			if dx + dy == chamfer:
+				d = 0
+			var c := fill
+			if d == 0:
+				c = OUT
+				c.a = maxf(0.85, fill.a)
+			elif d <= bw:
+				if bevel:
+					c = hi if (y < n / 2 and dy <= dx) or (x < n / 2 and dx < dy) else lo
+					if (y < n / 2 and dy <= bw and x >= n / 2) or (x < n / 2 and dx <= bw and y >= n / 2):
+						c = border
+				else:
+					c = border
+				if border.a <= 0.01 and not bevel:
+					c = fill
+			img.set_pixel(x, y, c)
+	img.resize(n * PX, n * PX, Image.INTERPOLATE_NEAREST)
+	var tx := ImageTexture.create_from_image(img)
+	_grads[key] = tx
+	return tx
+
+
+static func pixbox(fill: Color, border: Color, chamfer: int = 2, pad: int = 12, bevel: bool = true, bw: int = 1) -> StyleBoxTexture:
+	var sb := StyleBoxTexture.new()
+	sb.texture = frame_tex(fill, border, chamfer, bevel, bw)
+	var m := (chamfer + bw + 1) * PX
+	sb.texture_margin_left = m
+	sb.texture_margin_right = m
+	sb.texture_margin_top = m
+	sb.texture_margin_bottom = m
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_STRETCH
 	sb.content_margin_left = pad
 	sb.content_margin_right = pad
 	sb.content_margin_top = pad * 0.75
 	sb.content_margin_bottom = pad * 0.75
-	sb.anti_aliasing = true
-	sb.corner_detail = 12
 	return sb
 
 
-## Frosted glass card: translucent fill, hairline border, soft shadow.
-static func glass(radius: int = 28, pad: int = 18, alpha: float = 0.86, border: Color = LINE) -> StyleBoxFlat:
-	var sb := box(Color(PANEL, alpha), border, radius, 2, pad)
-	sb.shadow_color = Color(0, 0, 0, 0.35)
-	sb.shadow_size = 16
-	sb.shadow_offset = Vector2(0, 6)
-	return sb
+## Kept for older call sites: radius picks the corner clip, bw the border thickness.
+static func box(bg: Color, border: Color = Color(0, 0, 0, 0), radius: int = 18, bw: int = 0, pad: int = 12) -> StyleBox:
+	var ch := 1 if radius < 10 else 2
+	return pixbox(bg, border, ch, pad, true, 2 if bw >= 3 else 1)
 
 
-## Rounded gradient pill texture (left colour to right colour, glossy top).
-static func grad_tex(a: Color, b: Color, radius: int = 44, outline: float = 0.22) -> ImageTexture:
-	var key := "%s|%s|%d|%.2f" % [a.to_html(), b.to_html(), radius, outline]
+## Main panel: warm dark fill, wooden border.
+static func glass(_radius: int = 28, pad: int = 18, alpha: float = 0.86, border: Color = LINE) -> StyleBox:
+	return pixbox(Color(PANEL, maxf(alpha, 0.94)), border, 2, pad, true, 2)
+
+
+## Button face in pixel style: flat colour, light top row, dark lower lip.
+static func grad_tex(a: Color, b: Color, _radius: int = 44, _outline: float = 0.22) -> ImageTexture:
+	var key := "bt|%s|%s" % [a.to_html(), b.to_html()]
 	if _grads.has(key):
 		return _grads[key]
-	var w := radius * 2 + 64
-	var h := radius * 2 + 8
-	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
-	var r := float(radius)
-	for y in h:
-		for x in w:
-			var px := float(x) + 0.5
-			var py := float(y) + 0.5
-			var qx := maxf(absf(px - w * 0.5) - (w * 0.5 - r - 1.0), 0.0)
-			var qy := maxf(absf(py - h * 0.5) - (h * 0.5 - r - 1.0), 0.0)
-			var d := sqrt(qx * qx + qy * qy) - r
-			var cov := clampf(0.5 - d, 0.0, 1.0)
-			if cov <= 0.0:
-				img.set_pixel(x, y, Color(0, 0, 0, 0))
+	var n := 12
+	var fill := a.lerp(b, 0.5)
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in n:
+		for x in n:
+			var dx := mini(x, n - 1 - x)
+			var dy := mini(y, n - 1 - y)
+			if dx + dy < 2:
 				continue
-			var c := a.lerp(b, clampf(float(x) / w, 0.0, 1.0))
-			var gloss := clampf(1.0 - py / (h * 0.55), 0.0, 1.0)
-			c = c.lerp(Color.WHITE, gloss * 0.16)
-			var edge := clampf(1.0 - absf(d + 1.6) / 1.4, 0.0, 1.0)
-			c = c.lerp(Color.WHITE, edge * outline)
-			c.a = cov * a.a
+			var c := fill
+			if dx == 0 or dy == 0 or dx + dy == 2:
+				c = OUT
+			elif y == 1 or (y == 2 and (x == 1 or x == n - 2)):
+				c = fill.lightened(0.35)
+			elif y >= n - 3:
+				c = fill.darkened(0.32)
+			elif x == 1:
+				c = fill.lightened(0.15)
+			elif x == n - 2:
+				c = fill.darkened(0.15)
+			c.a = maxf(c.a, a.a) if dx == 0 or dy == 0 else a.a
 			img.set_pixel(x, y, c)
+	img.resize(n * PX, n * PX, Image.INTERPOLATE_NEAREST)
 	var t := ImageTexture.create_from_image(img)
 	_grads[key] = t
 	return t
 
 
-static func grad_box(a: Color, b: Color, radius: int = 44, pad: int = 16) -> StyleBoxTexture:
+static func grad_box(a: Color, b: Color, _radius: int = 44, pad: int = 16) -> StyleBoxTexture:
 	var sb := StyleBoxTexture.new()
-	sb.texture = grad_tex(a, b, radius)
-	sb.texture_margin_left = radius + 2
-	sb.texture_margin_right = radius + 2
-	sb.texture_margin_top = radius + 2
-	sb.texture_margin_bottom = radius + 2
+	sb.texture = grad_tex(a, b)
+	var m := 4 * PX
+	sb.texture_margin_left = m
+	sb.texture_margin_right = m
+	sb.texture_margin_top = m
+	sb.texture_margin_bottom = m
 	sb.content_margin_left = pad
 	sb.content_margin_right = pad
 	sb.content_margin_top = pad * 0.6
-	sb.content_margin_bottom = pad * 0.6
+	sb.content_margin_bottom = pad * 0.6 + PX
 	return sb
+
+
+## Pixel disc: filled circle with outline and a light top-left arc, for round buttons.
+static func disc_tex(fill: Color, rad: int) -> ImageTexture:
+	var key := "dc|%s|%d" % [fill.to_html(), rad]
+	if _grads.has(key):
+		return _grads[key]
+	var n := rad * 2
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	var c0 := Vector2(rad - 0.5, rad - 0.5)
+	for y in n:
+		for x in n:
+			var v := Vector2(x, y) - c0
+			var d := v.length()
+			if d > rad - 0.3:
+				continue
+			var c := fill
+			if d > rad - 1.3:
+				c = OUT
+				c.a = maxf(0.8, fill.a)
+			elif d > rad - 2.3:
+				c = fill.lightened(0.3) if v.x + v.y < -rad * 0.4 else (fill.darkened(0.3) if v.x + v.y > rad * 0.4 else fill)
+			img.set_pixel(x, y, c)
+	img.resize(n * PX, n * PX, Image.INTERPOLATE_NEAREST)
+	var t := ImageTexture.create_from_image(img)
+	_grads[key] = t
+	return t
 
 
 ## Notch and system-bar insets in viewport units: x = top, y = bottom.
@@ -210,7 +303,7 @@ static func ring(ci: CanvasItem, c: Vector2, r: float, col: Color, w: float = 2.
 
 
 static func draw_icon(ci: CanvasItem, name: String, c: Vector2, size: float, col: Color) -> void:
-	ci.draw_texture_rect(icon(name), Rect2(c - Vector2(size, size) * 0.5, Vector2(size, size)), false, col)
+	ci.draw_texture_rect(icon(name), Rect2((c - Vector2(size, size) * 0.5).round(), Vector2(size, size)), false, col)
 
 
 ## Resource icon (baked 3D). s is roughly the icon's radius.
@@ -230,9 +323,17 @@ static func draw_glyph(ci: CanvasItem, g: String, c: Vector2, s: float, col: Col
 
 static func text_c(ci: CanvasItem, f: Font, t: String, center: Vector2, sz: int, col: Color, outline: int = 0, ocol: Color = Color(0, 0, 0, 0.6)) -> void:
 	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
-	var p := Vector2(center.x - w / 2.0, center.y + sz * 0.36)
+	var p := Vector2(center.x - w / 2.0, center.y + sz * 0.36).round()
 	if outline > 0:
 		ci.draw_string_outline(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, outline, ocol)
+	ci.draw_string(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
+
+
+## Right-aligned text whose baseline ends at the given point, with a hard outline.
+static func text_r(ci: CanvasItem, f: Font, t: String, end: Vector2, sz: int, col: Color) -> void:
+	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
+	var p := Vector2(end.x - w, end.y).round()
+	ci.draw_string_outline(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, OUT)
 	ci.draw_string(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
 
 

@@ -32,13 +32,13 @@ func _draw() -> void:
 					draw_rect(r, Color(D.GROUNDS[g]["map"]))
 				# decals
 				var h: float = world.h01(x, y, 77)
-				if h < 0.18 and bs[j * CH + i] == 0:
+				if h < 0.2 and bs[j * CH + i] == 0:
 					var dt: Texture2D = ART.decal(g, int(h * 1000.0))
 					if dt:
-						var off := Vector2(world.h01(x, y, 78), world.h01(x, y, 79)) * ts * 0.4
-						draw_texture_rect(dt, Rect2(r.position + off + Vector2(ts, ts) * 0.05, Vector2(ts, ts) * 0.55), false, Color(1, 1, 1, 0.85))
-		# soft shadows on ground next to walls
-		var sh: Texture2D = ART.edge_shadow()
+						var off := Vector2(floorf(world.h01(x, y, 78) * 5.0 - 2.0), floorf(world.h01(x, y, 79) * 5.0 - 2.0)) * D.PIX
+						draw_texture_rect(dt, Rect2(r.position + off, Vector2(ts, ts)), false)
+		# stepped pixel shadows on the ground next to walls
+		var P := D.PIX
 		for j in CH:
 			for i in CH:
 				if D.BLOCKS[bs[j * CH + i]]["solid"] and D.BLOCKS[bs[j * CH + i]]["kind"] in ["wall", "ore", "veil", "built"]:
@@ -47,15 +47,14 @@ func _draw() -> void:
 				var y := oy + j
 				var p := Vector2(i, j) * ts
 				if _wall(x, y - 1):
-					draw_texture_rect(sh, Rect2(p + Vector2(0, ts * 0.32), Vector2(ts, ts * 0.5)), false, Color(0, 0, 0, 0.55))
+					draw_rect(Rect2(p + Vector2(0, ts * 0.5), Vector2(ts, P * 2)), Color(0, 0, 0, 0.42))
+					draw_rect(Rect2(p + Vector2(0, ts * 0.5 + P * 2), Vector2(ts, P * 2)), Color(0, 0, 0, 0.2))
 				if _wall(x - 1, y):
-					draw_set_transform(p + Vector2(0, ts), -PI / 2.0)
-					draw_texture_rect(sh, Rect2(Vector2.ZERO, Vector2(ts, ts * 0.42)), false, Color(0, 0, 0, 0.45))
-					draw_set_transform(Vector2.ZERO)
+					draw_rect(Rect2(p, Vector2(P * 2, ts)), Color(0, 0, 0, 0.32))
+					draw_rect(Rect2(p + Vector2(P * 2, 0), Vector2(P, ts)), Color(0, 0, 0, 0.15))
 				if _wall(x + 1, y):
-					draw_set_transform(p + Vector2(ts, 0), PI / 2.0)
-					draw_texture_rect(sh, Rect2(Vector2.ZERO, Vector2(ts, ts * 0.42)), false, Color(0, 0, 0, 0.45))
-					draw_set_transform(Vector2.ZERO)
+					draw_rect(Rect2(p + Vector2(ts - P * 2, 0), Vector2(P * 2, ts)), Color(0, 0, 0, 0.32))
+					draw_rect(Rect2(p + Vector2(ts - P * 3, 0), Vector2(P, ts)), Color(0, 0, 0, 0.15))
 		return
 	# mode 1: walls, then objects
 	for j in CH:
@@ -100,83 +99,85 @@ func _draw_wall(B: Dictionary, x: int, y: int, p: Vector2, ts: float) -> void:
 	if B["kind"] == "ore":
 		var ot: Texture2D = ART.ore_overlay(B)
 		if ot:
-			draw_texture_rect(ot, r.grow(-ts * 0.04), false)
+			draw_texture_rect(ot, r, false)
 		else:
 			draw_circle(r.get_center(), ts * 0.22, Color(B["map"]))
-	# rims where the wall meets open ground
-	var rim := Color(1, 1, 1, 0.3)
-	var dark := Color(0, 0, 0, 0.35)
-	if not _wall(x, y - 1):
-		draw_rect(Rect2(p, Vector2(ts, 4)), rim)
-	if not _wall(x - 1, y):
-		draw_rect(Rect2(p, Vector2(3, ts)), Color(1, 1, 1, 0.14))
-	if not _wall(x + 1, y):
-		draw_rect(Rect2(p + Vector2(ts - 3, 0), Vector2(3, ts)), dark)
+	# pixel rims where the wall meets open ground: lit top edge, dark outline round the block
+	var P := D.PIX
+	var out := Color(0.05, 0.03, 0.04, 0.85)
+	var open_n := not _wall(x, y - 1)
+	var open_w := not _wall(x - 1, y)
+	var open_e := not _wall(x + 1, y)
+	if open_n:
+		draw_rect(Rect2(p, Vector2(ts, P)), out)
+		draw_rect(Rect2(p + Vector2(0, P), Vector2(ts, P)), Color(1, 1, 1, 0.22))
+	if open_w:
+		draw_rect(Rect2(p, Vector2(P, ts)), out)
+		draw_rect(Rect2(p + Vector2(P, 0), Vector2(P, ts)), Color(1, 1, 1, 0.1))
+	if open_e:
+		draw_rect(Rect2(p + Vector2(ts - P, 0), Vector2(P, ts)), out)
+		draw_rect(Rect2(p + Vector2(ts - P * 2, 0), Vector2(P, ts)), Color(0, 0, 0, 0.25))
 	# front face hanging over the ground below
 	if not _wall(x, y + 1):
-		var fh := ts * 0.42
 		var face: Texture2D = ART.wall_face(B)
+		var fh := ts * 0.5
 		var fr := Rect2(p + Vector2(0, ts), Vector2(ts, fh))
 		if face:
-			draw_texture_rect(face, fr, false, Color(0.82, 0.8, 0.8))
+			draw_texture_rect(face, fr, false)
 		else:
-			draw_rect(fr, Color(B["map"]))
-		draw_rect(Rect2(fr.position, Vector2(ts, 2)), Color(1, 1, 1, 0.18))
-		draw_rect(Rect2(fr.position + Vector2(0, fh - 3), Vector2(ts, 3)), Color(0, 0, 0, 0.55))
+			draw_rect(fr, Color(B["map"]).darkened(0.3))
+		if open_w:
+			draw_rect(Rect2(fr.position, Vector2(P, fh)), out)
+		if open_e:
+			draw_rect(Rect2(fr.position + Vector2(ts - P, 0), Vector2(P, fh)), out)
+		draw_rect(Rect2(fr.position + Vector2(0, fh - P), Vector2(ts, P)), out)
 		if B["kind"] == "ore":
-			draw_rect(Rect2(fr.position + Vector2(ts * 0.3, fh * 0.3), Vector2(ts * 0.4, fh * 0.35)), Color(Color(B["map"]), 0.6))
+			var c := Color(B["map"])
+			draw_rect(Rect2(fr.position + Vector2(P * 4, P * 2), Vector2(P * 2, P * 2)), c)
+			draw_rect(Rect2(fr.position + Vector2(P * 10, P * 4), Vector2(P * 2, P)), c.darkened(0.2))
+			draw_rect(Rect2(fr.position + Vector2(P * 4, P * 2), Vector2(P, P)), c.lightened(0.4))
 
 
 func _draw_object(B: Dictionary, x: int, y: int, p: Vector2, ts: float) -> void:
 	var k: String = B["kind"]
 	var tex: Texture2D = ART.obj(B["id"], x, y)
-	var size := 1.15
-	var lift := 0.1
-	match k:
-		"hearth":
-			size = 2.6
-			lift = 0.55
-		"altar":
-			size = 2.2
-			lift = 0.45
-		"plant":
-			size = 0.95
-			lift = 0.04
-		"deco":
-			size = 1.0
-			lift = 0.05
-		"torch":
-			size = 1.05 if B["id"] == "torch" else 1.5
-			lift = 0.2
-		"station", "chest", "waystone":
-			size = 1.3
-			lift = 0.18
-		"door":
-			size = 1.1
-			lift = 0.1
-	var w := ts * size
+	var P := D.PIX
 	var c := p + Vector2(ts * 0.5, ts * 0.5)
-	var rect := Rect2(c - Vector2(w * 0.5, w * 0.5 + ts * lift), Vector2(w, w))
+	# sprites stand on the bottom of their cell; big ones (hearth, altars) sit on its centre
+	var foot := p.y + ts - P * 2.0
+	if k in ["hearth", "altar"]:
+		foot = c.y + ts * 0.55
+	if tex == null:
+		draw_circle(c, ts * 0.3, Color(B["map"]))
+		return
+	var w := tex.get_width() * P
+	var h := tex.get_height() * P
+	var flip: bool = k in ["plant", "deco"] and world.h01(x, y, 5) < 0.5
 	if k != "plant" and k != "torch":
-		draw_set_transform(c + Vector2(0, ts * 0.32), 0.0, Vector2(1.0, 0.42))
-		draw_circle(Vector2.ZERO, w * 0.36, Color(0, 0, 0, 0.32))
-		draw_set_transform(Vector2.ZERO)
+		var sw := floorf(w * 0.34 / P) * P
+		draw_rect(Rect2(Vector2(c.x - sw, foot - P * 2), Vector2(sw * 2, P * 2)), Color(0, 0, 0, 0.3))
+		draw_rect(Rect2(Vector2(c.x - sw + P, foot - P * 3), Vector2(sw * 2 - P * 2, P)), Color(0, 0, 0, 0.18))
+	var rect := Rect2(Vector2(roundf(c.x - w * 0.5), foot - h), Vector2(w, h))
 	if k == "planter":
 		var m: Dictionary = world.meta.get(Vector2i(x, y), {})
-		if tex:
-			draw_texture_rect(tex, rect, false)
-		else:
-			draw_rect(Rect2(p + Vector2(4, 4), Vector2(ts - 8, ts - 8)), Color("5a3a22"))
+		draw_texture_rect(tex, rect, false)
 		if m.has("crop"):
 			var grow := clampf((Game.s["time"] - float(m.get("t0", 0.0))) / 240.0, 0.15, 1.0)
 			var ct: Texture2D = ART.item(m["crop"])
-			var cw := ts * 0.8 * grow
-			if ct:
-				draw_texture_rect(ct, Rect2(c - Vector2(cw * 0.5, cw * 0.62), Vector2(cw, cw)), false, Color(1, 1, 1, 0.6 + 0.4 * grow))
+			if grow < 0.5 or ct == null:
+				var g := Color("6ac04a")
+				draw_rect(Rect2(c + Vector2(-P, -P * 4), Vector2(P, P * 3)), g)
+				draw_rect(Rect2(c + Vector2(0, -P * 5), Vector2(P * 2, P)), g.lightened(0.2))
+				if grow >= 0.3:
+					draw_rect(Rect2(c + Vector2(-P * 3, -P * 5), Vector2(P * 2, P)), g)
+			else:
+				var cw := ct.get_width() * P
+				draw_texture_rect(ct, Rect2(c - Vector2(cw * 0.5, cw * 0.75), Vector2(cw, cw)), false, Color(1, 1, 1, 0.55 + 0.45 * grow))
 			if grow >= 1.0:
-				draw_circle(c + Vector2(ts * 0.32, -ts * 0.36), 5.0, Color("4cf0a0"))
+				draw_rect(Rect2(c + Vector2(ts * 0.3, -ts * 0.42), Vector2(P * 2, P * 2)), Color("4cf0a0"))
 		return
-	if tex:
-		draw_texture_rect(tex, rect, false)
-	else:
-		draw_circle(c, ts * 0.3 * size, Color(B["map"]))
+	if flip:
+		draw_set_transform(Vector2(rect.position.x * 2.0 + w, 0), 0.0, Vector2(-1, 1))
+	draw_texture_rect(tex, rect, false)
+	if flip:
+		draw_set_transform(Vector2.ZERO)
