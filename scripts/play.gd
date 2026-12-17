@@ -1,0 +1,1889 @@
+extends Node2D
+## The running game: world view, player, creatures, bosses, projectiles, drops, light.
+
+const D = preload("res://scripts/data.gd")
+const U = preload("res://scripts/util.gd")
+const ART = preload("res://scripts/art.gd")
+const LIGHT = preload("res://scripts/light.gd")
+const CHUNK_VIEW = preload("res://scripts/chunk_view.gd")
+const HUD = preload("res://scripts/hud.gd")
+const MENU = preload("res://scripts/menu.gd")
+const TS := D.TS
+const CH := 16
+const FLOW_R := 22
+const PR := 0.3 # player radius in tiles
+
+
+class Mob:
+	var id := ""
+	var def := {}
+	var p := Vector2.ZERO
+	var v := Vector2.ZERO
+	var kb := Vector2.ZERO
+	var hp := 1.0
+	var mhp := 1.0
+	var dmg := 1.0
+	var spd := 1.0
+	var r := 0.4
+	var ring := 0
+	var pw := 1.0
+	var state := ""
+	var t := 0.0
+	var cd := 0.0
+	var hit_t := 0.0
+	var poison := 0.0
+	var burn := 0.0
+	var freeze := 0.0
+	var dot := 0.0
+	var anim := 0.0
+	var face := 1.0
+	var tgt := Vector2.ZERO
+	var boss := false
+	var pat: Array = []
+	var pi := 0
+	var arena := {}
+	var phase2 := false
+	var hidden := false
+	var beam_a := 0.0
+	var beam_dir := 1.0
+	var kills := 0
+	var wave := 0
+
+
+class Shot:
+	var p := Vector2.ZERO
+	var v := Vector2.ZERO
+	var dmg := 0.0
+	var r := 0.18
+	var col := Color.WHITE
+	var life := 2.0
+	var enemy := true
+	var pierce := 0
+	var fx := {}
+	var hit := {}
+
+
+class Drop:
+	var p := Vector2.ZERO
+	var v := Vector2.ZERO
+	var id := ""
+	var n := 1
+	var lv := 0
+	var t := 0.0
+	var z := 0.0
+	var vz := 0.0
+
+
+class Haz:
+	var p := Vector2.ZERO
+	var r := 1.0
+	var t := 1.0
+	var life := 0.0
+	var dmg := 0.0
+	var kind := "slam"
+	var col := Color(1, 0.3, 0.3)
+	var hit := false
+	var a := 0.0
+	var len := 0.0
+
+
+var world
+var floor_root: Node2D
+var top_root: Node2D
+var ent_layer: Node2D
+var fx_layer: Node2D
+var light_spr: Sprite2D
+var cam: Camera2D
+var hud
+var menu
+var views := {}
+var light: LIGHT
+
+var pp := Vector2.ZERO
+var face := Vector2.DOWN
+var move := Vector2.ZERO
+var action_held := false
+var hp := 100.0
+var iframe := 0.0
+var swing_cd := 0.0
+var swing_t := 0.0
+var swing_dir := Vector2.DOWN
+var swing_kind := "pick"
+var dash_t := 0.0
+var dash_cd := 0.0
+var dash_v := Vector2.ZERO
+var potion_cd := 0.0
+var dead_t := 0.0
+var walk_t := 0.0
+var shake := 0.0
+var aim_cell := Vector2i.ZERO
+var aim_ok := false
+var place_cell := Vector2i.ZERO
+var place_ok := false
+var interact_cell := Vector2i(999999, 0)
+var interact_kind := ""
+
+var mobs: Array = []
+var shots: Array = []
+var drops: Array = []
+var hazards: Array = []
+var texts: Array = []
+var parts: Array = []
+var boss: Mob = null
+
+var flow := PackedInt32Array()
+var flow_org := Vector2i.ZERO
+var flow_cell := Vector2i(999999, 0)
+var flow_t := 0.0
+var light_t := 0.0
+var light_cell := Vector2i(999999, 0)
+var light_dirty := true
+var seen_cell := Vector2i(999999, 0)
+var light_task := -1
+var spawn_t := 0.0
+var chunk_t := 0.0
+var cur_ring := -1
+var deny_t := 0.0
+var rng := RandomNumberGenerator.new()
+var t_total := 0.0
+var _redraw := {}
+
+
+func _ready() -> void:
+	rng.randomize()
+	world = Game.world
+	world.cell_changed.connect(_on_cell)
+	floor_root = Node2D.new()
+	add_child(floor_root)
+	top_root = Node2D.new()
+	top_root.z_index = 1
+	add_child(top_root)
+	ent_layer = Node2D.new()
+	ent_layer.z_index = 2
+	ent_layer.draw.connect(_draw_ents)
+	add_child(ent_layer)
+	fx_layer = Node2D.new()
+	fx_layer.z_index = 4
+	fx_layer.draw.connect(_draw_fx)
+	add_child(fx_layer)
+	light = LIGHT.new()
+	light_spr = Sprite2D.new()
+	light_spr.centered = false
+	light_spr.z_index = 3
+	light_spr.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	var mat := CanvasItemMaterial.new()
+	mat.blend_mode = CanvasItemMaterial.BLEND_MODE_MUL
+	light_spr.material = mat
+	add_child(light_spr)
+	cam = Camera2D.new()
+	cam.position_smoothing_enabled = true
+	cam.position_smoothing_speed = 9.0
+	add_child(cam)
+	hud = HUD.new()
+	hud.play = self
+	add_child(hud)
+	menu = MENU.new()
+	menu.play = self
+	add_child(menu)
+	var p: Array = Game.s["pos"]
+	pp = Vector2(float(p[0]), float(p[1]))
+	if world.solid(floori(pp.x / TS), floori(pp.y / TS)):
+		pp = Vector2(0.5, 2.5) * TS
+	hp = clampf(float(Game.s.get("hp", 100.0)), 1.0, Game.stats()["maxhp"])
+	cam.position = pp
+	cam.reset_smoothing()
+	Game.overflow.connect(func(id, n, lv): _spawn_drop(pp, id, n, lv))
+	Game.toast.connect(func(t, c): hud.toast(t, c))
+	_update_chunks(true)
+	_update_light(true)
+	Sfx.set_mood(0)
+	_check_story()
+
+
+func _on_cell(cell: Vector2i) -> void:
+	var cc := Vector2i(floori(cell.x / float(CH)), floori(cell.y / float(CH)))
+	_redraw[cc] = true
+	# neighbours draw rims and faces from this cell
+	for d in [Vector2i(-1, 0), Vector2i(1, 0), Vector2i(0, -1), Vector2i(0, 1)]:
+		var n: Vector2i = cell + d
+		_redraw[Vector2i(floori(n.x / float(CH)), floori(n.y / float(CH)))] = true
+	light_dirty = true
+	flow_cell = Vector2i(999999, 0)
+
+
+func tile_of(p: Vector2) -> Vector2i:
+	return Vector2i(floori(p.x / TS), floori(p.y / TS))
+
+
+# ---------------- chunks ----------------
+
+func _view_size() -> Vector2:
+	return get_viewport_rect().size / cam.zoom
+
+
+func _update_chunks(force: bool = false) -> void:
+	var c := tile_of(pp)
+	var cc := Vector2i(floori(c.x / float(CH)), floori(c.y / float(CH)))
+	var vs := _view_size()
+	var rx := int(ceil(vs.x / TS / CH / 2.0)) + 1
+	var ry := int(ceil(vs.y / TS / CH / 2.0)) + 1
+	var want := {}
+	for y in range(cc.y - ry, cc.y + ry + 1):
+		for x in range(cc.x - rx, cc.x + rx + 1):
+			want[Vector2i(x, y)] = true
+	for k in views.keys():
+		if not want.has(k):
+			for n in views[k]:
+				n.queue_free()
+			views.erase(k)
+	for k in want:
+		if not views.has(k):
+			var a := CHUNK_VIEW.new()
+			a.world = world
+			a.cc = k
+			a.mode = 0
+			a.position = Vector2(k) * CH * TS
+			floor_root.add_child(a)
+			var b := CHUNK_VIEW.new()
+			b.world = world
+			b.cc = k
+			b.mode = 1
+			b.position = a.position
+			top_root.add_child(b)
+			views[k] = [a, b]
+	world.drop_far(cc, maxi(rx, ry) + 3)
+
+
+# ---------------- main loop ----------------
+
+func _process(delta: float) -> void:
+	var dt := minf(delta, 0.05)
+	t_total += dt
+	Game.s["time"] = float(Game.s["time"]) + dt
+	var st := Game.stats()
+	if dead_t > 0.0:
+		dead_t -= dt
+		if dead_t <= 0.0:
+			_respawn()
+	else:
+		_player(dt, st)
+	_mobs(dt)
+	_shots(dt)
+	_hazards(dt)
+	_drops(dt)
+	_fx(dt)
+	# buff timer
+	var b: Dictionary = Game.s.get("buff", {})
+	if not b.is_empty():
+		b["t"] = float(b["t"]) - dt
+		if float(b["t"]) <= 0.0:
+			Game.s["buff"] = {}
+			Game.changed.emit()
+	chunk_t -= dt
+	if chunk_t <= 0.0:
+		chunk_t = 0.25
+		_update_chunks()
+	for cc in _redraw:
+		if views.has(cc):
+			for n in views[cc]:
+				n.queue_redraw()
+	_redraw.clear()
+	light_t -= dt
+	var lc := tile_of(pp)
+	if light_task != -1 and WorkerThreadPool.is_task_completed(light_task):
+		WorkerThreadPool.wait_for_task_completion(light_task)
+		light_task = -1
+		_apply_light()
+	if light_task == -1 and (light_dirty or lc != light_cell or light_t <= 0.0):
+		_update_light()
+	flow_t -= dt
+	if flow_t <= 0.0 and lc != flow_cell and not mobs.is_empty():
+		flow_t = 0.35
+		_build_flow(lc)
+	spawn_t -= dt
+	if spawn_t <= 0.0:
+		spawn_t = 1.2
+		_spawn()
+	_ring_check()
+	cam.position = pp
+	if shake > 0.0:
+		shake = maxf(0.0, shake - dt * 18.0)
+		if Game.setting("shake"):
+			cam.offset = Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * shake
+	else:
+		cam.offset = Vector2.ZERO
+	Game.s["pos"] = [pp.x, pp.y]
+	Game.s["hp"] = hp
+	ent_layer.queue_redraw()
+	fx_layer.queue_redraw()
+
+
+func _update_light(sync: bool = false) -> void:
+	if light_task != -1:
+		if not WorkerThreadPool.is_task_completed(light_task) and not sync:
+			return
+		WorkerThreadPool.wait_for_task_completion(light_task)
+		light_task = -1
+		_apply_light()
+	light_t = 0.25
+	light_dirty = false
+	light_cell = tile_of(pp)
+	var vs := _view_size()
+	light.resize(int(vs.x / TS) + 8, int(vs.y / TS) + 8)
+	var st := Game.stats()
+	var src := []
+	if dead_t <= 0.0:
+		src.append([pp / TS, Color(1.0, 0.93, 0.82), float(st["light"])])
+	var hl := Game.hearth_level()
+	src.append([Vector2(0.5, 0.5), Color(1.0, 0.86, 0.7), 13.0 + hl * 2.0])
+	for m: Mob in mobs:
+		if m.def.has("shot") or m.boss:
+			src.append([m.p / TS, Color(m.def["c"]), 2.5 if not m.boss else 6.0])
+	for s: Shot in shots:
+		if not s.enemy:
+			continue
+		src.append([s.p / TS, s.col, 1.6])
+	light.gather(world, light_cell, src)
+	if sync:
+		light.solve()
+		_apply_light()
+	else:
+		light_task = WorkerThreadPool.add_task(light.solve, true)
+
+
+func _apply_light() -> void:
+	light.apply()
+	light_spr.texture = light.tex
+	light_spr.position = Vector2(light.org) * TS
+	light_spr.scale = Vector2(TS, TS)
+	light_spr.offset = Vector2.ZERO
+	if light_cell == seen_cell and not light_dirty:
+		return
+	seen_cell = light_cell
+	var newly: int = light.mark_seen(world, 0.12)
+	if newly > 0:
+		Game.stat_add("explored", newly)
+		Game.progress("explore", newly)
+		Game.add_xp("explorer", newly * 0.06)
+
+
+func _exit_tree() -> void:
+	if light_task != -1:
+		WorkerThreadPool.wait_for_task_completion(light_task)
+		light_task = -1
+
+
+func _ring_check() -> void:
+	var c := tile_of(pp)
+	var r: int = world.ring_at(c.x, c.y)
+	if r == cur_ring:
+		return
+	cur_ring = r
+	Sfx.set_mood(r)
+	var B: Dictionary = D.BIOMES[r]
+	hud.banner(B["n"], "Walls need a tier %d pickaxe" % r if r > Game.pick_tier() else "")
+	if not r in Game.s["rings"]:
+		Game.s["rings"].append(r)
+		if r == D.BIOMES.size() - 1:
+			Game.queue_story("beyond")
+			_check_story()
+
+
+func _check_story() -> void:
+	if Game.s["pending"].is_empty():
+		return
+	var k: String = Game.s["pending"][0]
+	Game.s["pending"].remove_at(0)
+	Game.s["story"][k] = true
+	if D.STORY.has(k):
+		menu.dialogue(D.STORY[k][0], D.STORY[k][1])
+
+
+# ---------------- player ----------------
+
+func _player(dt: float, st: Dictionary) -> void:
+	iframe = maxf(0.0, iframe - dt)
+	swing_cd = maxf(0.0, swing_cd - dt)
+	swing_t = maxf(0.0, swing_t - dt)
+	dash_cd = maxf(0.0, dash_cd - dt)
+	potion_cd = maxf(0.0, potion_cd - dt)
+	deny_t = maxf(0.0, deny_t - dt)
+	var mhp: float = st["maxhp"]
+	hp = minf(mhp, hp + mhp * float(st["regen"]) / 100.0 * dt)
+	var mv := move
+	if mv.length() > 1.0:
+		mv = mv.normalized()
+	if mv.length() > 0.15:
+		face = mv.normalized()
+	var spd: float = st["speed"] * TS
+	var gnd: Dictionary = D.GROUNDS[world.ground(floori(pp.x / TS), floori(pp.y / TS))]
+	if gnd["id"] == "water":
+		spd *= 0.6
+	elif gnd["id"] == "ice":
+		spd *= 1.25
+	if dash_t > 0.0:
+		dash_t -= dt
+		pp = _move_box(pp, dash_v * dt, PR, true)
+	else:
+		pp = _move_box(pp, mv * spd * dt, PR, true)
+		if mv.length() > 0.15:
+			walk_t += dt * mv.length() * 9.0
+			Game.stat_add("moved", dt)
+	if gnd.get("hurt", false) and iframe <= 0.0 and dash_t <= 0.0:
+		hurt(mhp * 0.08 + 5.0, Vector2.ZERO)
+	_aim()
+	if action_held:
+		_action(st)
+
+
+func _aim() -> void:
+	aim_ok = false
+	var base := pp
+	for f in [0.55, 0.95, 1.35]:
+		var c := tile_of(base + face * TS * f)
+		var B: Dictionary = D.BLOCKS[world.block(c.x, c.y)]
+		if B["kind"] != "air" and float(B["hp"]) > 0.0 and int(B["tier"]) < 99:
+			aim_cell = c
+			aim_ok = true
+			break
+		if B["solid"]:
+			break
+	place_ok = false
+	var me := tile_of(pp)
+	for f in [1.0, 1.45]:
+		var c := tile_of(pp + face * TS * f)
+		if c == me:
+			continue
+		if world.block(c.x, c.y) == 0:
+			var g: Dictionary = D.GROUNDS[world.ground(c.x, c.y)]
+			if not g.get("hurt", false) and g["id"] != "water":
+				place_cell = c
+				place_ok = true
+		break
+	# interactables within reach
+	interact_kind = ""
+	var best := 99.0
+	for y in range(-2, 3):
+		for x in range(-2, 3):
+			var c := me + Vector2i(x, y)
+			var B: Dictionary = D.BLOCKS[world.block(c.x, c.y)]
+			var k: String = B["kind"]
+			if not k in ["station", "chest", "hearth", "waystone", "altar", "planter"]:
+				continue
+			if k == "planter":
+				var m: Dictionary = world.meta.get(c, {})
+				if not m.has("crop") and not _sel_plantable():
+					continue
+			var d := (Vector2(c) + Vector2(0.5, 0.5) - pp / TS).length()
+			var reach := 2.6 if k in ["hearth", "altar"] else 1.75
+			if d < reach and d < best:
+				best = d
+				interact_cell = c
+				interact_kind = k
+
+
+func _sel_plantable() -> bool:
+	var it = Game.selected()
+	return it != null and Game.item(it["id"]).get("plant", false)
+
+
+func _action(st: Dictionary) -> void:
+	if swing_cd > 0.0 or dash_t > 0.0:
+		return
+	# 1. creatures in melee reach
+	var target: Mob = null
+	var td := 999.0
+	for m: Mob in mobs:
+		if m.hidden:
+			continue
+		var d := (m.p - pp).length() / TS - m.r
+		if d < td:
+			td = d
+			target = m
+	if target and td < 1.25:
+		_melee(st, (target.p - pp).normalized())
+		return
+	# 2. ranged weapon
+	if Game.s["eq"].get("ranged") != null and target and td < 9.0 and _los(pp, target.p):
+		_fire(st, target)
+		return
+	# 3. mine what we face
+	if aim_ok:
+		_mine(st, aim_cell)
+		return
+	_melee(st, face)
+
+
+func _melee(st: Dictionary, dir: Vector2) -> void:
+	face = dir
+	swing_dir = dir
+	swing_kind = "sword" if Game.s["eq"].get("sword") != null else "pick"
+	swing_t = 0.22
+	swing_cd = 0.42
+	Sfx.play("swing", 1.0, -6.0)
+	var arc := deg_to_rad(120.0 + float(st["arc"]))
+	var reach := 1.45
+	var hit_any := false
+	for m: Mob in mobs.duplicate():
+		if m.hidden:
+			continue
+		var to: Vector2 = m.p - pp
+		if to.length() / TS > reach + m.r:
+			continue
+		if absf(dir.angle_to(to)) > arc * 0.5 and to.length() / TS > m.r + 0.3:
+			continue
+		_hit_mob(m, float(st["melee"]), st, dir, "melee")
+		hit_any = true
+	if hit_any:
+		shake = maxf(shake, 3.0)
+
+
+func _fire(st: Dictionary, target: Mob) -> void:
+	var dir := (target.p - pp).normalized()
+	face = dir
+	swing_dir = dir
+	swing_kind = "ranged"
+	swing_t = 0.15
+	swing_cd = 0.55
+	var s := Shot.new()
+	s.p = pp + dir * TS * 0.4
+	s.v = dir * TS * 13.0
+	s.dmg = st["ranged"]
+	s.enemy = false
+	s.life = 0.9
+	s.r = 0.16
+	var it = Game.s["eq"]["ranged"]
+	s.col = Color(Game.item(it["id"])["c"])
+	s.pierce = int(st["pierce"])
+	shots.append(s)
+	Sfx.play("shoot", 1.0, -4.0)
+
+
+func _mine(st: Dictionary, c: Vector2i) -> void:
+	var B: Dictionary = D.BLOCKS[world.block(c.x, c.y)]
+	var dir := (Vector2(c) + Vector2(0.5, 0.5) - pp / TS).normalized()
+	face = dir if dir.length() > 0.1 else face
+	swing_dir = face
+	swing_kind = "pick"
+	swing_t = 0.2
+	swing_cd = 0.34 / float(st["mspeed"])
+	if int(B["tier"]) > Game.pick_tier():
+		if deny_t <= 0.0:
+			deny_t = 1.5
+			hud.toast("Too hard. Needs a tier %d pickaxe." % int(B["tier"]), U.BAD)
+			Sfx.play("denied")
+		_burst(Vector2(c) * TS + Vector2(TS, TS) * 0.5, Color(B["map"]), 3)
+		return
+	var dmg: float = st["mine"]
+	if B["kind"] in ["plant", "breakable", "cache", "torch", "door", "planter"]:
+		dmg = 9999.0
+	var cur: float = world.dmg.get(c, 0.0) + dmg
+	var center := Vector2(c) * TS + Vector2(TS, TS) * 0.5
+	if cur >= float(B["hp"]):
+		_break(c, B)
+	else:
+		world.dmg[c] = cur
+		Sfx.play("mine", 1.0 + rng.randf() * 0.1, -4.0)
+		_burst(center, Color(B["map"]), 4)
+		_redraw[Vector2i(floori(c.x / float(CH)), floori(c.y / float(CH)))] = true
+
+
+func _break(c: Vector2i, B: Dictionary) -> void:
+	var center := Vector2(c) * TS + Vector2(TS, TS) * 0.5
+	var k: String = B["kind"]
+	var ring: int = world.ring_at(c.x, c.y)
+	var m: Dictionary = world.meta.get(c, {})
+	world.meta.erase(c)
+	world.set_block(c.x, c.y, 0)
+	_burst(center, Color(B["map"]), 10)
+	Sfx.play("break", 1.0 + rng.randf() * 0.15, -2.0)
+	var st := Game.stats()
+	var luck: float = st["luck"]
+	if B["drop"] != "":
+		var n: int = B["dn"]
+		if k == "plant" and rng.randf() * 100.0 < float(st["forage"]):
+			n *= 2
+		if k in ["ore", "wall"] and rng.randf() * 100.0 < luck * 0.5:
+			n += 1
+		_spawn_drop(center, B["drop"], n)
+	if m.has("inv"):
+		for it in m["inv"]:
+			if it != null:
+				_spawn_drop(center, it["id"], int(it["n"]), int(it["lv"]))
+	if m.has("crop"):
+		_spawn_drop(center, m["crop"], 1)
+	match k:
+		"wall", "ore", "veil":
+			Game.stat_add("mined")
+			Game.progress("mine", 1)
+			Game.add_xp("mining", 1.0 + int(B.get("ring", 0)) * 0.6)
+		"plant":
+			Game.stat_add("harvested")
+			Game.progress("harvest", 1)
+			Game.add_xp("foraging", 2.0)
+		"breakable":
+			for d in Game.roll_loot(ring, "pot", rng):
+				_loot_drop(center, d)
+		"cache":
+			Sfx.play("relic")
+			for d in Game.roll_loot(ring, "cache", rng):
+				_loot_drop(center, d)
+			Game.stat_add("caches")
+			hud.toast("Treasure cache opened!", U.GOLD)
+
+
+func _loot_drop(at: Vector2, d: Array) -> void:
+	var id: String = d[0]
+	if id.begins_with("relic:"):
+		Game.give_relic(id.substr(6))
+		return
+	_spawn_drop(at, id, int(d[1]))
+
+
+func use_item() -> void:
+	if dead_t > 0.0:
+		return
+	var i := int(Game.s["sel"])
+	var it = Game.s["inv"][i]
+	if it == null:
+		return
+	var I: Dictionary = Game.item(it["id"])
+	var k: String = I["k"]
+	match k:
+		"place":
+			if I.has("floor"):
+				var c := tile_of(pp + face * TS)
+				var g := D.gid(I["floor"])
+				if world.ground(c.x, c.y) != g and not world.solid(c.x, c.y):
+					world.set_ground(c.x, c.y, g)
+					_consume(i)
+					Sfx.play("place")
+				return
+			if not place_ok:
+				return
+			for m: Mob in mobs:
+				if tile_of(m.p) == place_cell:
+					return
+			var b := D.bid(I["place"])
+			world.set_block(place_cell.x, place_cell.y, b)
+			if I["place"] == "chest":
+				var inv := []
+				inv.resize(Game.CHEST)
+				world.meta[place_cell] = {"inv": inv}
+			elif I["place"] == "waystone":
+				var n := 1
+				for cm in world.meta.values():
+					if cm.has("way"):
+						n += 1
+				world.meta[place_cell] = {"way": "Waystone %d" % n}
+			_consume(i)
+			Sfx.play("place")
+			Game.stat_add("placed")
+		"food", "potion":
+			if k == "food" and I.get("plant", false) and interact_kind == "planter":
+				var m: Dictionary = world.meta.get(interact_cell, {})
+				if not m.has("crop"):
+					world.meta[interact_cell] = {"crop": it["id"], "t0": Game.s["time"]}
+					_consume(i)
+					_redraw[Vector2i(floori(interact_cell.x / float(CH)), floori(interact_cell.y / float(CH)))] = true
+					Sfx.play("place")
+					return
+			if k == "potion" and potion_cd > 0.0:
+				hud.toast("Tonic ready in %ds" % ceili(potion_cd), U.MUT)
+				return
+			var mhp: float = Game.stats()["maxhp"]
+			if k == "food" and not I.has("buff") and hp >= mhp - 0.5:
+				hud.toast("You're already full of health.", U.MUT)
+				return
+			hp = minf(mhp, hp + mhp * float(I["heal"]))
+			if k == "potion":
+				potion_cd = 10.0
+			if I.has("buff"):
+				Game.s["buff"] = {"id": it["id"], "t": 600.0}
+				hud.toast("%s: %s" % [I["n"], I["d"]], U.GOOD)
+			Game.add_xp("vitality", 3.0)
+			_text(pp + Vector2(0, -TS), "+%d" % int(mhp * float(I["heal"])), U.GOOD)
+			_consume(i)
+			Sfx.play("eat")
+			Game.changed.emit()
+		"rune":
+			_consume(i)
+			teleport(Vector2(0.5, 2.5) * TS)
+		"bomb":
+			_consume(i)
+			var h := Haz.new()
+			h.p = pp + face * TS * 2.2
+			h.r = 1.8
+			h.t = 1.1
+			h.kind = "bomb"
+			h.dmg = Game.stats()["melee"] * 4.0
+			h.col = Color("ff8a3a")
+			hazards.append(h)
+		_:
+			if Game.eq_slot_for(it["id"]) != "":
+				Game.equip(i)
+
+
+func _consume(i: int) -> void:
+	var it = Game.s["inv"][i]
+	it["n"] -= 1
+	if it["n"] <= 0:
+		Game.s["inv"][i] = null
+	Game.changed.emit()
+
+
+func interact() -> void:
+	if interact_kind == "":
+		return
+	var c := interact_cell
+	match interact_kind:
+		"planter":
+			var m: Dictionary = world.meta.get(c, {})
+			if m.has("crop"):
+				if Game.s["time"] - float(m["t0"]) >= 240.0:
+					var n := 2 + (1 if rng.randf() * 100.0 < float(Game.stats()["forage"]) else 0)
+					_spawn_drop(Vector2(c) * TS + Vector2(TS, TS) * 0.5, m["crop"], n)
+					m["t0"] = Game.s["time"]
+					Game.progress("harvest", n)
+					Game.add_xp("foraging", 4.0)
+					Sfx.play("pickup")
+					_redraw[Vector2i(floori(c.x / float(CH)), floori(c.y / float(CH)))] = true
+				else:
+					hud.toast("Still growing (%ds)" % ceili(240.0 - (Game.s["time"] - float(m["t0"]))), U.MUT)
+			else:
+				use_item()
+		"altar":
+			_altar(c)
+		_:
+			menu.open_for(interact_kind, c)
+
+
+func teleport(to: Vector2) -> void:
+	pp = to
+	cam.position = pp
+	cam.reset_smoothing()
+	_update_chunks(true)
+	light_dirty = true
+	flow_cell = Vector2i(999999, 0)
+	for m: Mob in mobs:
+		if not m.boss:
+			m.hp = 0.0
+	mobs = mobs.filter(func(m): return m.boss and (m.p - pp).length() < TS * 30.0)
+	if boss and not boss in mobs:
+		boss = null
+	Sfx.play("teleport")
+	_burst(pp, Color("ffb060"), 20)
+
+
+func dodge() -> void:
+	if dash_cd > 0.0 or dead_t > 0.0:
+		return
+	var dir := move.normalized() if move.length() > 0.2 else face
+	dash_v = dir * TS * 15.0
+	dash_t = 0.17
+	dash_cd = 0.9
+	iframe = maxf(iframe, 0.3)
+	Sfx.play("dash", 1.0, -6.0)
+
+
+func hurt(dmg: float, from: Vector2) -> void:
+	if iframe > 0.0 or dead_t > 0.0:
+		return
+	var st := Game.stats()
+	var real := dmg * Game.armor_mult(dmg)
+	hp -= real
+	iframe = 0.55
+	shake = maxf(shake, 7.0)
+	_text(pp + Vector2(0, -TS * 0.8), str(int(real)), U.BAD)
+	Sfx.play("hurt")
+	Sfx.vibrate(40)
+	Game.add_xp("vitality", real / float(st["maxhp"]) * 12.0)
+	if from != Vector2.ZERO:
+		var k := (pp - from).normalized() * TS * 0.35
+		pp = _move_box(pp, k, PR, true)
+	if float(st["thorns"]) > 0.0 and from != Vector2.ZERO:
+		for m: Mob in mobs:
+			if (m.p - from).length() < TS * 0.2:
+				_hit_mob(m, float(st["melee"]) * float(st["thorns"]) / 100.0, st, Vector2.ZERO, "thorns")
+	if hp <= 0.0:
+		_die()
+
+
+func _die() -> void:
+	hp = 0.0
+	dead_t = 2.5
+	Sfx.play("death")
+	Game.stat_add("deaths")
+	hud.banner("You fell", "Wick pulls you back to the hearth")
+	_burst(pp, Color("ff5470"), 30)
+
+
+func _respawn() -> void:
+	hp = Game.stats()["maxhp"]
+	if boss:
+		_reset_boss()
+	teleport(Vector2(0.5, 2.5) * TS)
+	iframe = 2.0
+
+
+# ---------------- movement & collision ----------------
+
+func _blocked(x: int, y: int, player: bool) -> bool:
+	var B: Dictionary = D.BLOCKS[world.block(x, y)]
+	if B["solid"]:
+		return true
+	return not player and B["kind"] == "door"
+
+
+func _move_box(p: Vector2, d: Vector2, r: float, player: bool) -> Vector2:
+	var rr := r * TS
+	var steps := int(ceil(d.length() / (TS * 0.4))) if d.length() > 0.0 else 0
+	if steps == 0:
+		return p
+	var sd := d / steps
+	for i in steps:
+		var nx := p + Vector2(sd.x, 0)
+		if not _box_hits(nx, rr, player):
+			p = nx
+		var ny := p + Vector2(0, sd.y)
+		if not _box_hits(ny, rr, player):
+			p = ny
+	return p
+
+
+func _box_hits(p: Vector2, rr: float, player: bool) -> bool:
+	var x0 := floori((p.x - rr) / TS)
+	var x1 := floori((p.x + rr) / TS)
+	var y0 := floori((p.y - rr) / TS)
+	var y1 := floori((p.y + rr) / TS)
+	for y in range(y0, y1 + 1):
+		for x in range(x0, x1 + 1):
+			if _blocked(x, y, player):
+				return true
+	return false
+
+
+func _los(a: Vector2, b: Vector2) -> bool:
+	var d := b - a
+	var n := int(d.length() / (TS * 0.4)) + 1
+	for i in range(1, n):
+		var p := a + d * (float(i) / n)
+		if world.solid(floori(p.x / TS), floori(p.y / TS)):
+			return false
+	return true
+
+
+# ---------------- flow field (creature pathing) ----------------
+
+var walk := PackedByteArray()
+var bl_walk := PackedByteArray()
+
+
+func _build_flow(center: Vector2i) -> void:
+	flow_cell = center
+	var n := FLOW_R * 2 + 1
+	flow_org = center - Vector2i(FLOW_R, FLOW_R)
+	flow.resize(n * n)
+	flow.fill(9999)
+	if bl_walk.is_empty():
+		for b in D.BLOCKS:
+			bl_walk.append(0 if b["solid"] or b["kind"] == "door" else 1)
+	walk.resize(n * n)
+	walk.fill(0)
+	var cc0 := Vector2i(floori(flow_org.x / float(CH)), floori(flow_org.y / float(CH)))
+	var cc1 := Vector2i(floori((flow_org.x + n - 1) / float(CH)), floori((flow_org.y + n - 1) / float(CH)))
+	for cy in range(cc0.y, cc1.y + 1):
+		for cx in range(cc0.x, cc1.x + 1):
+			var bs: PackedInt32Array = world.chunk(Vector2i(cx, cy))["b"]
+			var y0 := maxi(0, flow_org.y - cy * CH)
+			var y1 := mini(CH, flow_org.y + n - cy * CH)
+			var x0 := maxi(0, flow_org.x - cx * CH)
+			var x1 := mini(CH, flow_org.x + n - cx * CH)
+			for j in range(y0, y1):
+				var row := (cy * CH + j - flow_org.y) * n - flow_org.x + cx * CH
+				for i in range(x0, x1):
+					walk[row + i] = bl_walk[bs[j * CH + i]]
+	var q := PackedInt32Array()
+	var ci := FLOW_R * n + FLOW_R
+	flow[ci] = 0
+	q.append(ci)
+	var head := 0
+	while head < q.size():
+		var i := q[head]
+		head += 1
+		var x := i % n
+		var y := i / n
+		var dv := flow[i]
+		for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+			var nx: int = x + d.x
+			var ny: int = y + d.y
+			if nx < 0 or ny < 0 or nx >= n or ny >= n:
+				continue
+			var j := ny * n + nx
+			if flow[j] <= dv + 1 or walk[j] == 0:
+				continue
+			flow[j] = dv + 1
+			q.append(j)
+
+
+func _flow_at(c: Vector2i) -> int:
+	var n := FLOW_R * 2 + 1
+	var x := c.x - flow_org.x
+	var y := c.y - flow_org.y
+	if x < 0 or y < 0 or x >= n or y >= n or flow.size() != n * n:
+		return 9999
+	return flow[y * n + x]
+
+
+func _path_dir(m: Mob) -> Vector2:
+	var to := pp - m.p
+	if to.length() < TS * 1.6 or _los(m.p, pp) and to.length() < TS * 7.0:
+		return to.normalized()
+	var c := tile_of(m.p)
+	var best := _flow_at(c)
+	var bd := Vector2.ZERO
+	for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1), Vector2i(1, 1), Vector2i(-1, 1), Vector2i(1, -1), Vector2i(-1, -1)]:
+		var nc: Vector2i = c + d
+		var f := _flow_at(nc)
+		if d.x != 0 and d.y != 0:
+			if _flow_at(c + Vector2i(d.x, 0)) >= 9999 or _flow_at(c + Vector2i(0, d.y)) >= 9999:
+				continue
+		if f < best:
+			best = f
+			bd = (Vector2(nc) + Vector2(0.5, 0.5)) * TS - m.p
+	if bd == Vector2.ZERO:
+		return to.normalized() if to.length() < TS * 12.0 else Vector2.ZERO
+	return bd.normalized()
+
+
+# ---------------- creatures ----------------
+
+func ring_power(c: Vector2i) -> float:
+	var r: int = world.ring_at(c.x, c.y)
+	var k := float(r)
+	if r == D.BIOMES.size() - 1:
+		k += maxf(0.0, (world.depth_at(c.x, c.y) - D.BIOMES[r - 1]["r"]) / 140.0)
+	return k
+
+
+func make_mob(id: String, at: Vector2, k: float) -> Mob:
+	var d: Dictionary = D.ENEMIES[id]
+	var m := Mob.new()
+	m.id = id
+	m.def = d
+	m.p = at
+	m.pw = k
+	m.ring = int(k)
+	m.mhp = float(d["hp"]) * pow(1.9, k)
+	m.hp = m.mhp
+	m.dmg = float(d["dmg"]) * pow(1.55, k)
+	m.spd = float(d["spd"]) * TS
+	m.r = float(d["r"])
+	m.cd = rng.randf_range(0.5, 2.0)
+	m.anim = rng.randf() * 10.0
+	return m
+
+
+func _spawn() -> void:
+	var me := tile_of(pp)
+	if (pp / TS).length() < D.HEARTH_SAFE + Game.hearth_level() * 2.0:
+		return
+	var cap := 7 + int(ring_power(me))
+	cap = mini(cap, 15)
+	if boss:
+		cap = 4
+	var count := 0
+	for m: Mob in mobs:
+		if not m.boss:
+			count += 1
+	if count >= cap:
+		return
+	for tries in 8:
+		var a := rng.randf() * TAU
+		var dist := rng.randf_range(10.0, 17.0)
+		var c := me + Vector2i(roundi(cos(a) * dist), roundi(sin(a) * dist))
+		if not world.open_for_mobs(c.x, c.y):
+			continue
+		var g: Dictionary = D.GROUNDS[world.ground(c.x, c.y)]
+		if g["id"] in ["hearthstone", "arena", "floor_planks", "floor_flag", "lava", "water"]:
+			continue
+		if light.value_at(c) > 0.1:
+			continue
+		if (Vector2(c)).length() < D.HEARTH_SAFE + Game.hearth_level() * 2.0 + 4.0:
+			continue
+		var r: int = world.ring_at(c.x, c.y)
+		var list: Array = D.BIOMES[r]["enemies"]
+		var roll := rng.randf()
+		var id: String = list[0] if roll < 0.5 else (list[1 % list.size()] if roll < 0.8 else list[2 % list.size()])
+		if list.size() > 3:
+			id = list[rng.randi() % list.size()]
+		var k := ring_power(c)
+		var n := 1
+		if D.ENEMIES[id]["ai"] == "swarm":
+			n = rng.randi_range(2, 4)
+		for i in n:
+			var m := make_mob(id, (Vector2(c) + Vector2(0.5 + rng.randf_range(-0.3, 0.3), 0.5 + rng.randf_range(-0.3, 0.3))) * TS, k)
+			mobs.append(m)
+		return
+
+
+func _mobs(dt: float) -> void:
+	var dead := []
+	for m: Mob in mobs.duplicate():
+		if not m in mobs:
+			continue
+		m.anim += dt
+		m.hit_t = maxf(0.0, m.hit_t - dt)
+		m.cd -= dt
+		# damage over time
+		if m.poison > 0.0 or m.burn > 0.0:
+			var tick := 0.0
+			if m.poison > 0.0:
+				m.poison -= dt
+				tick += m.dot * 0.25 * dt
+			if m.burn > 0.0:
+				m.burn -= dt
+				tick += m.dot * 0.4 * dt
+			m.hp -= tick
+			if m.hp <= 0.0:
+				dead.append(m)
+				continue
+		var slow := 0.4 if m.freeze > 0.0 else 1.0
+		m.freeze = maxf(0.0, m.freeze - dt)
+		if m.boss:
+			_boss_update(m, dt * slow)
+			if not m in mobs:
+				continue
+		else:
+			_mob_ai(m, dt * slow)
+		m.kb = m.kb.move_toward(Vector2.ZERO, TS * 30.0 * dt)
+		var step := (m.v + m.kb) * dt
+		if step != Vector2.ZERO:
+			m.p = _move_box(m.p, step, m.r * 0.85, false) if not m.hidden else m.p + step
+		if m.v.x != 0.0:
+			m.face = signf(m.v.x)
+		# touch damage
+		if not m.hidden and dead_t <= 0.0:
+			var d := (m.p - pp).length()
+			if d < (m.r + PR) * TS * 0.92:
+				hurt(m.dmg, m.p)
+		if not m.boss and (m.p - pp).length() > TS * 34.0:
+			dead.append(m)
+			m.hp = -999.0
+	for m in dead:
+		if m.hp > -999.0 and m in mobs:
+			_kill(m)
+		mobs.erase(m)
+	# keep creatures from stacking
+	for i in mobs.size():
+		var a: Mob = mobs[i]
+		for j in range(i + 1, mobs.size()):
+			var b: Mob = mobs[j]
+			var d: Vector2 = b.p - a.p
+			var min_d := (a.r + b.r) * TS * 0.8
+			if d.length() < min_d and d.length() > 0.01:
+				var push := d.normalized() * (min_d - d.length()) * 0.5
+				if not a.boss:
+					a.p = _move_box(a.p, -push, a.r * 0.85, false)
+				if not b.boss:
+					b.p = _move_box(b.p, push, b.r * 0.85, false)
+
+
+func _mob_ai(m: Mob, dt: float) -> void:
+	var ai: String = m.def["ai"]
+	var to := pp - m.p
+	var dist := to.length() / TS
+	if dead_t > 0.0 or dist > 26.0:
+		m.v = m.v.move_toward(Vector2.ZERO, TS * 10.0 * dt)
+		return
+	var dir := _path_dir(m)
+	match ai:
+		"chase", "swarm", "tank", "trail":
+			m.v = dir * m.spd
+			if ai == "trail" and m.cd <= 0.0:
+				m.cd = 0.6
+				var h := Haz.new()
+				h.p = m.p
+				h.r = 0.55
+				h.t = 0.0
+				h.life = 4.0
+				h.kind = "pool"
+				h.dmg = m.dmg * 0.6
+				h.col = Color("ff6a20")
+				hazards.append(h)
+		"dash":
+			match m.state:
+				"wind":
+					m.v = Vector2.ZERO
+					m.t -= dt
+					if m.t <= 0.0:
+						m.state = "go"
+						m.t = 0.45
+						m.v = m.tgt * m.spd * 4.2
+				"go":
+					m.t -= dt
+					if m.t <= 0.0:
+						m.state = ""
+						m.cd = rng.randf_range(1.4, 2.4)
+				_:
+					m.v = dir * m.spd
+					if m.cd <= 0.0 and dist < 5.0 and _los(m.p, pp):
+						m.state = "wind"
+						m.t = 0.5
+						m.tgt = to.normalized()
+		"shoot", "turret":
+			if ai == "turret":
+				m.v = dir * m.spd if dist > 7.0 else Vector2.ZERO
+			elif dist < 4.0:
+				m.v = -to.normalized() * m.spd * 0.8
+			elif dist > 6.5:
+				m.v = dir * m.spd
+			else:
+				m.v = to.normalized().orthogonal() * m.spd * 0.5 * signf(sin(m.anim * 0.7))
+			if m.cd <= 0.0 and dist < 9.0 and _los(m.p, pp):
+				m.cd = rng.randf_range(1.6, 2.6)
+				if ai == "turret":
+					for i in 3:
+						_enemy_shot(m.p, to.normalized().rotated((i - 1) * 0.22), m.dmg * 0.8, Color(m.def["shot"]), 6.5)
+				else:
+					_enemy_shot(m.p, to.normalized(), m.dmg, Color(m.def["shot"]), 7.0)
+		"blink":
+			m.v = dir * m.spd * 0.6
+			if m.cd <= 0.0 and dist < 12.0:
+				m.cd = rng.randf_range(2.5, 4.0)
+				var spot := _free_spot_near(pp, 3.0, 5.0)
+				if spot != Vector2.ZERO:
+					_burst(m.p, Color(m.def["c"]), 8)
+					m.p = spot
+					_burst(m.p, Color(m.def["c"]), 8)
+					if m.def.has("shot"):
+						_enemy_shot(m.p, (pp - m.p).normalized(), m.dmg, Color(m.def["shot"]), 7.0)
+
+
+func _free_spot_near(c: Vector2, d0: float, d1: float) -> Vector2:
+	for i in 10:
+		var a := rng.randf() * TAU
+		var p := c + Vector2(cos(a), sin(a)) * rng.randf_range(d0, d1) * TS
+		var t := tile_of(p)
+		if world.open_for_mobs(t.x, t.y) and _los(c, p):
+			return p
+	return Vector2.ZERO
+
+
+func _enemy_shot(from: Vector2, dir: Vector2, dmg: float, col: Color, speed: float, r: float = 0.18) -> void:
+	var s := Shot.new()
+	s.p = from
+	s.v = dir * speed * TS
+	s.dmg = dmg
+	s.col = col
+	s.r = r
+	s.life = 3.5
+	shots.append(s)
+
+
+func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) -> void:
+	if m.hidden or m.hp <= 0.0:
+		return
+	var crit := rng.randf() * 100.0 < float(st["crit"])
+	var d := dmg * rng.randf_range(0.9, 1.1)
+	if crit:
+		d *= 1.0 + float(st["critd"]) / 100.0
+	m.hp -= d
+	m.hit_t = 0.12
+	if not m.boss and m.def["ai"] != "tank":
+		m.kb = dir * TS * 6.0
+	elif not m.boss:
+		m.kb = dir * TS * 2.0
+	if float(st["poison"]) > 0.0:
+		m.poison = 4.0
+		m.dot = maxf(m.dot, d)
+	if float(st["burn"]) > 0.0:
+		m.burn = 3.0
+		m.dot = maxf(m.dot, d)
+	if float(st["freeze"]) > 0.0:
+		m.freeze = 2.0
+	_text(m.p + Vector2(rng.randf_range(-10, 10), -m.r * TS - 10), U.fmt(d) + ("!" if crit else ""), U.GOLD if crit else U.INK, crit)
+	Sfx.play("crit" if crit else "hit", 1.0, -3.0)
+	_burst(m.p, Color(m.def["c"]), 4)
+	if kind == "melee" and float(st["chain"]) > 0.0:
+		var n := int(st["chain"])
+		var gone := []
+		for o: Mob in mobs:
+			if n <= 0:
+				break
+			if o != m and not o.hidden and (o.p - m.p).length() < TS * 3.0:
+				n -= 1
+				o.hp -= d * 0.6
+				o.hit_t = 0.12
+				_zap(m.p, o.p)
+				if o.hp <= 0.0 and not o.boss:
+					gone.append(o)
+		for o in gone:
+			_kill(o)
+			mobs.erase(o)
+	if m.hp <= 0.0:
+		if m.boss:
+			_boss_killed(m)
+		else:
+			_kill(m)
+			mobs.erase(m)
+		Game.add_xp("ranged" if kind == "ranged" else "melee", float(m.def.get("xp", 3)) * (1.0 + m.pw) * (8.0 if m.boss else 1.0))
+
+
+func _kill(m: Mob) -> void:
+	Game.stat_add("kills")
+	Game.progress("kill", 1)
+	_burst(m.p, Color(m.def["c"]), 14)
+	Sfx.play("kill", 1.0, -2.0)
+	var r := clampi(m.ring, 0, D.BIOMES.size() - 1)
+	var B: Dictionary = D.BIOMES[r]
+	var luck: float = Game.stats()["luck"]
+	if rng.randf() < 0.45 + luck / 200.0:
+		_spawn_drop(m.p, B["mat"], 1)
+	if rng.randf() < 0.08 + luck / 400.0:
+		_spawn_drop(m.p, B["food"], 1)
+	if rng.randf() < 0.1 + luck / 300.0:
+		_spawn_drop(m.p, B["ore"] + "_ore", rng.randi_range(1, 2))
+
+
+# ---------------- bosses ----------------
+
+func _altar(c: Vector2i) -> void:
+	var a := {}
+	for ar in world.arenas:
+		if ar["c"] == c:
+			a = ar
+	if a.is_empty():
+		return
+	if boss:
+		hud.toast("Something is already awake.", U.MUT)
+		return
+	menu.altar(a)
+
+
+func wake_boss(a: Dictionary) -> void:
+	var idx: int = a["idx"]
+	var kills := Game.boss_kills(idx)
+	var bid := ""
+	var k := 0.0
+	if idx < 100:
+		bid = D.BIOMES[idx]["boss"]
+		k = float(idx) + kills * 0.6
+	else:
+		var keys := D.BOSSES.keys()
+		bid = keys[(idx + kills) % keys.size()]
+		k = ring_power(a["c"]) + kills * 0.6
+	var d: Dictionary = D.BOSSES[bid]
+	var m := Mob.new()
+	m.id = bid
+	m.def = d
+	m.boss = true
+	m.arena = a
+	m.kills = kills
+	m.pw = k
+	m.ring = mini(idx, D.BIOMES.size() - 1) if idx < 100 else D.BIOMES.size() - 1
+	m.p = (Vector2(a["c"]) + Vector2(0.5, -2.5)) * TS
+	m.mhp = float(d["hp"]) * pow(1.9, k)
+	m.hp = m.mhp
+	m.dmg = float(d["dmg"]) * pow(1.55, k)
+	m.spd = float(d["spd"]) * TS
+	m.r = float(d["r"])
+	m.pat = d["pat"].duplicate()
+	m.cd = 1.5
+	m.state = "intro"
+	m.t = 1.6
+	mobs.append(m)
+	boss = m
+	var title: String = d["n"]
+	if kills > 0:
+		title += "  +%d" % kills
+	hud.banner(title, d["t"])
+	Sfx.play("boss")
+	shake = 12.0
+
+
+func _reset_boss() -> void:
+	if boss:
+		mobs.erase(boss)
+		boss = null
+	hazards.clear()
+
+
+func _boss_update(m: Mob, dt: float) -> void:
+	var a: Dictionary = m.arena
+	var center := (Vector2(a["c"]) + Vector2(0.5, 0.5)) * TS
+	if (pp - center).length() > TS * 28.0 or dead_t > 0.0:
+		if dead_t <= 0.0:
+			hud.toast("%s returns to its slumber." % m.def["n"], U.MUT)
+		_reset_boss()
+		return
+	if not m.phase2 and m.hp < m.mhp * 0.5:
+		m.phase2 = true
+		m.pat.append_array(m.def["p2"])
+		hud.toast("%s is enraged!" % m.def["n"], U.BAD)
+		shake = 10.0
+	var to := pp - m.p
+	var dir := to.normalized()
+	m.t -= dt
+	match m.state:
+		"intro":
+			m.v = Vector2.ZERO
+			if m.t <= 0.0:
+				m.state = ""
+				m.cd = 0.4
+		"":
+			if to.length() > TS * 3.5:
+				m.v = dir * m.spd
+			else:
+				m.v = dir.orthogonal() * m.spd * 0.6
+			if m.def.get("trail", false):
+				_trail(m, dt)
+			if m.cd <= 0.0:
+				_boss_start(m, m.pat[m.pi % m.pat.size()])
+				m.pi += 1
+		"volley":
+			m.v = Vector2.ZERO
+			if m.t <= 0.0:
+				m.wave -= 1
+				_boss_volley(m)
+				if m.wave <= 0:
+					m.state = ""
+					m.cd = 1.0 if m.phase2 else 1.4
+				else:
+					m.t = 0.32
+		"spiral":
+			m.v = Vector2.ZERO
+			m.beam_a += dt * 2.6
+			if m.t <= 0.0:
+				m.state = ""
+				m.cd = 1.2
+			elif fmod(m.anim, 0.09) < dt:
+				for arm in (3 if m.phase2 else 2):
+					var ang: float = m.beam_a + TAU * arm / (3.0 if m.phase2 else 2.0)
+					_enemy_shot(m.p, Vector2(cos(ang), sin(ang)), m.dmg * 0.6, Color(m.def["c"]).lightened(0.3), 4.5)
+		"wind":
+			m.v = Vector2.ZERO
+			if m.t <= 0.0:
+				m.state = "charge"
+				m.t = 0.75
+				m.v = m.tgt * m.spd * 5.0
+				Sfx.play("dash")
+		"charge":
+			if m.def.get("trail", false):
+				_trail(m, dt)
+			var before := m.p
+			m.p = _move_box(m.p, m.v * dt, m.r * 0.8, false)
+			if (m.p - before).length() < m.v.length() * dt * 0.3 or m.t <= 0.0:
+				m.state = ""
+				m.cd = 1.2
+				m.v = Vector2.ZERO
+				shake = maxf(shake, 6.0)
+				if m.phase2:
+					m.wave = 1
+					m.state = "volley"
+					m.tgt = Vector2(12, 0)
+					m.t = 0.0
+			else:
+				m.v = m.v
+		"burrow":
+			m.v = dir * m.spd * 2.2
+			if m.t <= 0.0:
+				m.state = "emerge"
+				m.t = 0.9
+				var h := Haz.new()
+				h.p = pp
+				h.r = 2.0
+				h.t = 0.9
+				h.dmg = m.dmg * 1.8
+				h.col = Color(m.def["c"])
+				hazards.append(h)
+				m.tgt = pp
+		"emerge":
+			m.v = Vector2.ZERO
+			if m.t <= 0.0:
+				m.hidden = false
+				m.p = m.tgt
+				m.state = "volley"
+				m.wave = 1
+				m.t = 0.0
+				m.tgt = Vector2(12 if not m.phase2 else 18, 0)
+				shake = 10.0
+				Sfx.play("blast")
+		"beam":
+			m.v = Vector2.ZERO
+			if m.t <= 2.6:
+				m.beam_a += m.beam_dir * dt * 1.25
+				var bd := Vector2(cos(m.beam_a), sin(m.beam_a))
+				var rel := pp - m.p
+				var along := rel.dot(bd)
+				if along > 0.0 and along < TS * 13.0 and absf(rel.dot(bd.orthogonal())) < TS * 0.55:
+					if _los(m.p, pp):
+						hurt(m.dmg * 1.2, m.p)
+			if m.t <= 0.0:
+				m.state = ""
+				m.cd = 1.0
+		"slam":
+			m.v = Vector2.ZERO
+			if m.t <= 0.0:
+				m.state = ""
+				m.cd = 1.0
+	m.p = center + (m.p - center).limit_length(TS * 9.0)
+
+
+func _trail(m: Mob, dt: float) -> void:
+	if fmod(m.anim, 0.25) < dt:
+		var h := Haz.new()
+		h.p = m.p
+		h.r = 0.8
+		h.t = 0.0
+		h.life = 5.0
+		h.kind = "pool"
+		h.dmg = m.dmg * 0.5
+		h.col = Color("ff6a20")
+		hazards.append(h)
+
+
+func _boss_start(m: Mob, pat: String) -> void:
+	var parts := pat.split(":")
+	var kind := parts[0]
+	var to := pp - m.p
+	match kind:
+		"ring", "fan":
+			m.state = "volley"
+			m.wave = 3 if kind == "ring" else 3
+			m.t = 0.5
+			m.tgt = Vector2(int(parts[1]), 1 if kind == "fan" else 0)
+		"spiral":
+			m.state = "spiral"
+			m.t = 3.0
+			m.beam_a = rng.randf() * TAU
+		"rain":
+			var n := int(parts[1])
+			for i in n:
+				var h := Haz.new()
+				h.p = pp + Vector2(rng.randf_range(-3.5, 3.5), rng.randf_range(-3.5, 3.5)) * TS if i > 0 else pp
+				h.r = 1.35
+				h.t = 1.0 + i * 0.12
+				h.dmg = m.dmg * 1.3
+				h.col = Color(m.def["c"])
+				hazards.append(h)
+			m.state = "slam"
+			m.t = 1.2
+		"charge":
+			m.state = "wind"
+			m.t = 0.65
+			m.tgt = to.normalized()
+		"burrow":
+			m.state = "burrow"
+			m.hidden = true
+			m.t = 1.3
+			_burst(m.p, Color(m.def["c"]), 20)
+		"slam":
+			var h := Haz.new()
+			h.p = m.p
+			h.r = 3.4
+			h.t = 0.95
+			h.dmg = m.dmg * 1.6
+			h.col = Color(m.def["c"])
+			hazards.append(h)
+			m.state = "slam"
+			m.t = 1.1
+		"beam":
+			m.state = "beam"
+			m.t = 3.2
+			m.beam_a = to.angle() - 1.6
+			m.beam_dir = 1.0 if rng.randf() < 0.5 else -1.0
+			if m.beam_dir < 0.0:
+				m.beam_a = to.angle() + 1.6
+		"summon":
+			var id := parts[1]
+			var n := int(parts[2])
+			for i in n:
+				var spot := _free_spot_near(m.p, 1.5, 3.0)
+				if spot != Vector2.ZERO:
+					mobs.append(make_mob(id, spot, maxf(0.0, m.pw - 0.5)))
+			m.state = "slam"
+			m.t = 0.6
+			Sfx.play("summon")
+		"blink":
+			var spot := _free_spot_near(pp, 3.5, 6.0)
+			if spot != Vector2.ZERO:
+				_burst(m.p, Color(m.def["c"]), 16)
+				m.p = spot
+				_burst(m.p, Color(m.def["c"]), 16)
+			m.state = "volley"
+			m.wave = 2
+			m.t = 0.35
+			m.tgt = Vector2(7, 1)
+
+
+func _boss_volley(m: Mob) -> void:
+	var n := int(m.tgt.x)
+	var fan := m.tgt.y > 0.5
+	var col := Color(m.def["c"]).lightened(0.25)
+	var to := (pp - m.p).normalized()
+	var off := rng.randf() * TAU
+	for i in n:
+		var d := Vector2.ZERO
+		if fan:
+			d = to.rotated(lerpf(-0.7, 0.7, float(i) / maxf(1.0, n - 1.0)))
+		else:
+			d = Vector2.RIGHT.rotated(off + TAU * i / n)
+		_enemy_shot(m.p + d * m.r * TS * 0.7, d, m.dmg * 0.7, col, 5.0 if not fan else 6.5, 0.22)
+	Sfx.play("shoot", 0.7, -6.0)
+
+
+func _boss_killed(m: Mob) -> void:
+	var a: Dictionary = m.arena
+	var idx: int = a["idx"]
+	var first := Game.boss_kills(idx) == 0
+	if idx < 100:
+		Game.s["bosses"][str(idx)] = Game.boss_kills(idx) + 1
+	else:
+		Game.s["echo"][str(idx)] = Game.boss_kills(idx) + 1
+	Game.stat_add("bosses")
+	mobs.erase(m)
+	boss = null
+	hazards.clear()
+	shots = shots.filter(func(s): return not s.enemy)
+	_burst(m.p, Color(m.def["c"]), 60)
+	shake = 18.0
+	Sfx.play("win")
+	var ring: int = m.ring
+	var B: Dictionary = D.BIOMES[ring]
+	var tier := mini(ring, D.METALS.size() - 1)
+	var bar: String = D.METALS[tier]["id"] + "_bar"
+	var scale := 1 + m.kills
+	_spawn_drop(m.p, bar, 10 * scale)
+	_spawn_drop(m.p, B["gem"], 2 + m.kills)
+	_spawn_drop(m.p, B["mat"], 6 * scale)
+	_spawn_drop(m.p, D.POTIONS[mini(ring / 2, 3)]["id"], 3)
+	if first or rng.randf() < 0.25:
+		_spawn_drop(m.p, m.def["unique"], 1)
+	var rel := Game.random_relic(rng)
+	if rel != "" and (first or rng.randf() < 0.4):
+		Game.give_relic(rel)
+	hud.banner("%s defeated" % m.def["n"], "Ember shard recovered" if first and idx < 100 else "Echo +%d" % (m.kills + 1))
+	if first and idx < 100:
+		Game.queue_story("boss_%d" % idx)
+		Game.changed.emit()
+		get_tree().create_timer(2.5).timeout.connect(_check_story)
+	Game.save_game()
+
+
+# ---------------- projectiles & hazards ----------------
+
+func _shots(dt: float) -> void:
+	var st := Game.stats()
+	var dead := []
+	for s: Shot in shots:
+		s.life -= dt
+		s.p += s.v * dt
+		if s.life <= 0.0 or world.solid(floori(s.p.x / TS), floori(s.p.y / TS)):
+			dead.append(s)
+			_burst(s.p, s.col, 3)
+			continue
+		if s.enemy:
+			if dead_t <= 0.0 and (s.p - pp).length() < (s.r + PR) * TS:
+				hurt(s.dmg, s.p - s.v.normalized() * TS)
+				dead.append(s)
+		else:
+			for m: Mob in mobs.duplicate():
+				if m.hidden or s.hit.has(m):
+					continue
+				if (m.p - s.p).length() < (m.r + s.r) * TS:
+					s.hit[m] = true
+					_hit_mob(m, s.dmg, st, s.v.normalized(), "ranged")
+					if s.pierce <= 0:
+						dead.append(s)
+						break
+					s.pierce -= 1
+	for s in dead:
+		shots.erase(s)
+
+
+func _hazards(dt: float) -> void:
+	var dead := []
+	for h: Haz in hazards:
+		if h.t > 0.0:
+			h.t -= dt
+			if h.t <= 0.0:
+				if h.kind == "bomb":
+					_explode(h)
+					dead.append(h)
+					continue
+				if h.kind == "slam":
+					shake = maxf(shake, 7.0)
+					_burst(h.p, h.col, 12)
+					Sfx.play("blast", 1.2, -6.0)
+					if (pp - h.p).length() < h.r * TS + PR * TS:
+						hurt(h.dmg, h.p)
+					dead.append(h)
+			continue
+		h.life -= dt
+		if h.kind == "pool" and (pp - h.p).length() < h.r * TS and dash_t <= 0.0:
+			hurt(h.dmg, Vector2.ZERO)
+		if h.life <= 0.0:
+			dead.append(h)
+	for h in dead:
+		hazards.erase(h)
+
+
+func _explode(h: Haz) -> void:
+	shake = 14.0
+	Sfx.play("blast")
+	_burst(h.p, h.col, 40)
+	var c := tile_of(h.p)
+	var tier := Game.pick_tier()
+	var rr := int(ceil(h.r))
+	for y in range(-rr, rr + 1):
+		for x in range(-rr, rr + 1):
+			var cell := c + Vector2i(x, y)
+			if Vector2(x, y).length() > h.r:
+				continue
+			var B: Dictionary = D.BLOCKS[world.block(cell.x, cell.y)]
+			if B["kind"] in ["wall", "ore"] and int(B["tier"]) <= tier:
+				_break(cell, B)
+	var st := Game.stats()
+	for m: Mob in mobs.duplicate():
+		if (m.p - h.p).length() < (h.r + m.r) * TS:
+			_hit_mob(m, h.dmg, st, (m.p - h.p).normalized(), "melee")
+
+
+# ---------------- drops ----------------
+
+func _spawn_drop(at: Vector2, id: String, n: int, lv: int = 0) -> void:
+	if n <= 0:
+		return
+	var d := Drop.new()
+	d.p = at
+	d.id = id
+	d.n = n
+	d.lv = lv
+	var a := rng.randf() * TAU
+	d.v = Vector2(cos(a), sin(a)) * rng.randf_range(0.8, 2.2) * TS
+	d.vz = rng.randf_range(140.0, 220.0)
+	d.t = 0.0
+	drops.append(d)
+
+
+func _drops(dt: float) -> void:
+	var dead := []
+	for d: Drop in drops:
+		d.t += dt
+		d.vz -= 700.0 * dt
+		d.z = maxf(0.0, d.z + d.vz * dt)
+		d.v = d.v.move_toward(Vector2.ZERO, TS * 6.0 * dt)
+		var to := pp - d.p
+		if d.t > 0.45 and dead_t <= 0.0 and to.length() < TS * 2.4:
+			d.v = to.normalized() * TS * 9.0
+			if to.length() < TS * 0.45:
+				var left := Game.add_to(Game.s["inv"], d.id, d.n, d.lv)
+				if left < d.n:
+					var nm: String = Game.item(d.id)["n"]
+					_text(pp + Vector2(0, -TS * 1.1), "+%d %s" % [d.n - left, nm], Color(Game.item(d.id)["c"]).lightened(0.3))
+					Sfx.play("pickup", 1.0 + rng.randf() * 0.2, -8.0)
+					Game._progress_have(d.id)
+					Game.changed.emit()
+				if left <= 0:
+					dead.append(d)
+					continue
+				d.n = left
+				if d.t > 1.0 and fmod(d.t, 3.0) < dt:
+					hud.toast("Your bag is full.", U.BAD)
+				d.v = -to.normalized() * TS * 2.0
+		d.p = _move_box(d.p, d.v * dt, 0.15, false)
+		if d.t > 600.0:
+			dead.append(d)
+	for d in dead:
+		drops.erase(d)
+
+
+# ---------------- effects ----------------
+
+func _burst(at: Vector2, col: Color, n: int) -> void:
+	for i in n:
+		var a := rng.randf() * TAU
+		parts.append({"p": at, "v": Vector2(cos(a), sin(a)) * rng.randf_range(40.0, 220.0), "t": rng.randf_range(0.3, 0.7), "c": col, "s": rng.randf_range(2.0, 5.0)})
+	if parts.size() > 400:
+		parts = parts.slice(parts.size() - 400)
+
+
+func _zap(a: Vector2, b: Vector2) -> void:
+	parts.append({"p": a, "v": Vector2.ZERO, "t": 0.15, "c": Color("8ae0ff"), "s": 0.0, "to": b})
+
+
+func _text(at: Vector2, t: String, col: Color, big: bool = false) -> void:
+	texts.append({"p": at, "t": t, "c": col, "life": 0.9, "big": big})
+	if texts.size() > 40:
+		texts.pop_front()
+
+
+func _fx(dt: float) -> void:
+	for p in parts:
+		p["t"] -= dt
+		p["p"] += p["v"] * dt
+		p["v"] *= 0.9
+	parts = parts.filter(func(p): return p["t"] > 0.0)
+	for t in texts:
+		t["life"] -= dt
+		t["p"] += Vector2(0, -50.0 * dt)
+	texts = texts.filter(func(t): return t["life"] > 0.0)
+
+
+# ---------------- drawing ----------------
+
+func _shadow(ci: CanvasItem, at: Vector2, w: float) -> void:
+	ci.draw_set_transform(at, 0.0, Vector2(1.0, 0.4))
+	ci.draw_circle(Vector2.ZERO, w, Color(0, 0, 0, 0.35))
+	ci.draw_set_transform(Vector2.ZERO)
+
+
+func _draw_ents() -> void:
+	var ci := ent_layer
+	# hazards under everything
+	for h: Haz in hazards:
+		var rr: float = h.r * TS
+		if h.t > 0.0:
+			var k := 1.0 - clampf(h.t, 0.0, 1.0)
+			ci.draw_circle(h.p, rr, Color(h.col, 0.12 + 0.2 * k))
+			ci.draw_arc(h.p, rr * k, 0.0, TAU, 40, Color(h.col, 0.6), 3.0, true)
+			ci.draw_arc(h.p, rr, 0.0, TAU, 40, Color(h.col.lightened(0.3), 0.8), 2.0, true)
+		else:
+			ci.draw_circle(h.p, rr, Color(h.col, 0.35 * clampf(h.life, 0.0, 1.0)))
+	# aim highlight
+	if aim_ok and dead_t <= 0.0:
+		var r := Rect2(Vector2(aim_cell) * TS, Vector2(TS, TS))
+		ci.draw_rect(r.grow(-2), Color(1, 1, 1, 0.5), false, 2.0)
+		var B: Dictionary = D.BLOCKS[world.block(aim_cell.x, aim_cell.y)]
+		var dm: float = world.dmg.get(aim_cell, 0.0)
+		if dm > 0.0 and float(B["hp"]) > 0.0:
+			var k := clampf(dm / float(B["hp"]), 0.0, 1.0)
+			ci.draw_rect(Rect2(r.position + Vector2(6, TS - 10), Vector2((TS - 12) * k, 4)), U.AC)
+	var sel = Game.selected()
+	if sel != null and Game.item(sel["id"]).get("k") == "place" and place_ok and dead_t <= 0.0:
+		var pr := Rect2(Vector2(place_cell) * TS, Vector2(TS, TS))
+		ci.draw_rect(pr.grow(-3), Color(U.AC, 0.18))
+		ci.draw_rect(pr.grow(-3), Color(U.AC, 0.7), false, 2.0)
+	# drops
+	for d: Drop in drops:
+		var t: Texture2D = ART.item(d.id)
+		var s := TS * 0.5
+		_shadow(ci, d.p + Vector2(0, s * 0.35), s * 0.3)
+		var bob := sin(d.t * 4.0) * 3.0 - d.z * 0.3
+		var r := Rect2(d.p - Vector2(s, s) * 0.5 + Vector2(0, bob - 6), Vector2(s, s))
+		if t:
+			ci.draw_texture_rect(t, r, false)
+		else:
+			ci.draw_circle(r.get_center(), s * 0.3, Color(Game.item(d.id)["c"]))
+	# creatures and player sorted by height on screen
+	var list := []
+	for m: Mob in mobs:
+		list.append([m.p.y, m])
+	list.append([pp.y, null])
+	list.sort_custom(func(a, b): return a[0] < b[0])
+	for e in list:
+		if e[1] == null:
+			_draw_player(ci)
+		else:
+			_draw_mob(ci, e[1])
+	# shots
+	var g := ART.glow()
+	for s: Shot in shots:
+		var rr: float = s.r * TS
+		ci.draw_texture_rect(g, Rect2(s.p - Vector2(rr, rr) * 2.5, Vector2(rr, rr) * 5.0), false, Color(s.col, 0.55))
+		ci.draw_circle(s.p, rr * 0.8, s.col.lightened(0.5))
+	# boss beam
+	if boss and boss.state == "beam":
+		var bd := Vector2(cos(boss.beam_a), sin(boss.beam_a))
+		var live := boss.t <= 2.6
+		var col := Color(boss.def["c"]).lightened(0.3)
+		ci.draw_line(boss.p, boss.p + bd * TS * 13.0, Color(col, 0.9 if live else 0.3), TS * 0.9 if live else 3.0)
+		if live:
+			ci.draw_line(boss.p, boss.p + bd * TS * 13.0, Color(1, 1, 1, 0.8), TS * 0.25)
+
+
+func _draw_mob(ci: CanvasItem, m: Mob) -> void:
+	if m.hidden:
+		var rr := m.r * TS
+		ci.draw_circle(m.p, rr * 0.6, Color(0, 0, 0, 0.3))
+		for i in 3:
+			var a := m.anim * 3.0 + i * 2.1
+			ci.draw_circle(m.p + Vector2(cos(a), sin(a)) * rr * 0.5, 5.0, Color(m.def["c"]).darkened(0.3))
+		return
+	var size := m.r * TS * 2.7
+	var t: Texture2D = ART.boss(m.id) if m.boss else ART.mob(m.id)
+	var bob := sin(m.anim * (9.0 if m.v.length() > 1.0 else 2.5)) * size * 0.03
+	var squash := 1.0 + sin(m.anim * 9.0) * 0.04 if m.v.length() > 1.0 else 1.0
+	_shadow(ci, m.p + Vector2(0, size * 0.32), size * 0.32)
+	var col := Color.WHITE
+	if m.hit_t > 0.0:
+		col = Color(3, 3, 3)
+	elif m.freeze > 0.0:
+		col = Color(0.6, 0.85, 1.4)
+	if m.state == "wind":
+		col = col * Color(1.4, 0.8, 0.8)
+	ci.draw_set_transform(m.p + Vector2(0, bob - size * 0.12), 0.0, Vector2(m.face * squash, 1.0 / squash))
+	if t:
+		ci.draw_texture_rect(t, Rect2(-Vector2(size, size) * 0.5, Vector2(size, size)), false, col)
+	else:
+		ci.draw_circle(Vector2.ZERO, m.r * TS, Color(m.def["c"]) * col)
+		ci.draw_circle(Vector2(m.r * TS * 0.35, -m.r * TS * 0.2), m.r * TS * 0.18, Color.WHITE)
+	ci.draw_set_transform(Vector2.ZERO)
+	if not m.boss and m.hp < m.mhp:
+		var w := m.r * TS * 1.6
+		var at := m.p + Vector2(-w * 0.5, -size * 0.6)
+		ci.draw_rect(Rect2(at, Vector2(w, 5)), Color(0, 0, 0, 0.6))
+		ci.draw_rect(Rect2(at, Vector2(w * clampf(m.hp / m.mhp, 0.0, 1.0), 5)), U.BAD)
+
+
+func _draw_player(ci: CanvasItem) -> void:
+	if dead_t > 0.0:
+		return
+	var size := TS * 1.25
+	var t: Texture2D = ART.mob("player")
+	var moving := move.length() > 0.15
+	var bob := absf(sin(walk_t)) * -5.0 if moving else sin(t_total * 2.0) * 1.5
+	_shadow(ci, pp + Vector2(0, size * 0.3), size * 0.26)
+	var flip := -1.0 if face.x < -0.1 else 1.0
+	var col := Color(1, 1, 1, 0.45 if iframe > 0.0 and fmod(t_total, 0.16) < 0.08 else 1.0)
+	if dash_t > 0.0:
+		col = Color(1.3, 1.3, 1.6, 0.7)
+	# tool swing behind/in front
+	var tool_tex: Texture2D = null
+	var slot := swing_kind if swing_kind != "pick" else "pick"
+	var it = Game.s["eq"].get(slot)
+	if it == null:
+		it = Game.s["eq"].get("pick")
+	if it != null:
+		tool_tex = ART.item(it["id"])
+	if swing_t > 0.0 and tool_tex and swing_kind != "ranged":
+		var k := 1.0 - swing_t / 0.22
+		var base_a := swing_dir.angle()
+		var a := base_a - 1.2 + k * 2.4
+		var hand := pp + Vector2(0, -size * 0.15)
+		ci.draw_arc(hand, TS * 0.95, base_a - 1.2, a, 16, Color(1, 1, 1, 0.25 * (1.0 - k)), TS * 0.3, true)
+		ci.draw_set_transform(hand + Vector2(cos(a), sin(a)) * TS * 0.55, a + PI * 0.25, Vector2.ONE)
+		ci.draw_texture_rect(tool_tex, Rect2(-Vector2(TS, TS) * 0.4, Vector2(TS, TS) * 0.8), false)
+		ci.draw_set_transform(Vector2.ZERO)
+	ci.draw_set_transform(pp + Vector2(0, bob - size * 0.2), 0.0, Vector2(flip, 1.0))
+	if t:
+		ci.draw_texture_rect(t, Rect2(-Vector2(size, size) * 0.5, Vector2(size, size)), false, col)
+	else:
+		ci.draw_circle(Vector2.ZERO, PR * TS * 1.2, Color("e8c8a0") * col)
+		ci.draw_circle(Vector2(6, -6), 4, Color.BLACK)
+	ci.draw_set_transform(Vector2.ZERO)
+
+
+func _draw_fx() -> void:
+	var ci := fx_layer
+	for p in parts:
+		if p.has("to"):
+			ci.draw_line(p["p"], p["to"], Color(p["c"], p["t"] / 0.15), 3.0)
+			continue
+		var a := clampf(p["t"] * 2.0, 0.0, 1.0)
+		ci.draw_rect(Rect2(p["p"] - Vector2(p["s"], p["s"]) * 0.5, Vector2(p["s"], p["s"])), Color(p["c"], a))
+	var f := U.font("bold")
+	for t in texts:
+		var a := clampf(t["life"] * 2.0, 0.0, 1.0)
+		U.text_c(ci, f, t["t"], t["p"], 26 if t["big"] else 20, Color(t["c"], a), 4, Color(0, 0, 0, 0.7 * a))

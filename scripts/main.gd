@@ -1,0 +1,97 @@
+extends Node
+## Title screen, then the game.
+
+const U = preload("res://scripts/util.gd")
+const ART = preload("res://scripts/art.gd")
+const PLAY = preload("res://scripts/play.gd")
+
+var title: Control
+var t := 0.0
+var embers: Array = []
+
+
+func _ready() -> void:
+	get_tree().paused = false
+	_title()
+
+
+func _title() -> void:
+	title = Control.new()
+	title.set_anchors_preset(Control.PRESET_FULL_RECT)
+	title.draw.connect(_draw_title)
+	add_child(title)
+	for i in 70:
+		embers.append([randf(), randf(), randf_range(0.02, 0.08), randf_range(1.5, 4.0), randf()])
+	var v := VBoxContainer.new()
+	v.anchor_left = 0.5
+	v.anchor_right = 0.5
+	v.anchor_top = 1.0
+	v.anchor_bottom = 1.0
+	v.offset_left = -160.0
+	v.offset_right = 160.0
+	v.offset_top = -210.0
+	v.offset_bottom = -80.0
+	v.alignment = BoxContainer.ALIGNMENT_BEGIN
+	v.add_theme_constant_override("separation", 12)
+	title.add_child(v)
+	var has_save := float(Game.s.get("time", 0.0)) > 5.0
+	var b := _button("Continue" if has_save else "Begin", Color("ffb04a"))
+	b.pressed.connect(_start)
+	v.add_child(b)
+	var l := Label.new()
+	l.text = "Time played: %s" % U.fmt_time(float(Game.s["time"])) if has_save else "A new world awaits"
+	l.add_theme_font_override("font", U.font("body"))
+	l.add_theme_font_size_override("font_size", 18)
+	l.add_theme_color_override("font_color", U.MUT)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	v.add_child(l)
+
+
+func _button(text: String, col: Color) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(320, 74)
+	b.add_theme_font_override("font", U.font("display"))
+	b.add_theme_font_size_override("font_size", 26)
+	for k in ["font_color", "font_hover_color", "font_pressed_color"]:
+		b.add_theme_color_override(k, Color("1a0f06"))
+	b.add_theme_stylebox_override("normal", U.grad_box(col, col.lightened(0.25), 36))
+	b.add_theme_stylebox_override("hover", U.grad_box(col.lightened(0.08), col.lightened(0.3), 36))
+	b.add_theme_stylebox_override("pressed", U.grad_box(col.darkened(0.1), col, 36))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	return b
+
+
+func _start() -> void:
+	Sfx.play("teleport")
+	title.queue_free()
+	title = null
+	var p := PLAY.new()
+	add_child(p)
+
+
+func _process(dt: float) -> void:
+	t += dt
+	if title:
+		title.queue_redraw()
+
+
+func _draw_title() -> void:
+	var sz := title.size
+	title.draw_rect(Rect2(Vector2.ZERO, sz), Color("080608"))
+	var g := ART.glow()
+	var c := Vector2(sz.x * 0.5, sz.y * 0.47)
+	var pulse := 1.0 + sin(t * 1.7) * 0.04 + sin(t * 5.3) * 0.015
+	title.draw_texture_rect(g, Rect2(c - Vector2(520, 520) * pulse, Vector2(1040, 1040) * pulse), false, Color(1.0, 0.45, 0.15, 0.35))
+	title.draw_texture_rect(g, Rect2(c - Vector2(220, 220) * pulse, Vector2(440, 440) * pulse), false, Color(1.0, 0.7, 0.35, 0.45))
+	var ht := ART.tex("res://art/obj/hearth.png")
+	if ht:
+		title.draw_texture_rect(ht, Rect2(c - Vector2(150, 175), Vector2(300, 300)), false)
+	for e in embers:
+		var y: float = fmod(e[1] - t * e[2] + 1.0, 1.0)
+		var x: float = e[0] + sin(t * 0.7 + e[4] * 9.0) * 0.02
+		var a := clampf((1.0 - y) * 1.2, 0.0, 1.0) * (0.5 + 0.5 * sin(t * 3.0 + e[4] * 20.0))
+		title.draw_circle(Vector2(x * sz.x, y * sz.y), e[3], Color(1.0, 0.6, 0.25, a))
+	var f := U.font("display")
+	U.text_c(title, f, "CINDERVEIL", Vector2(sz.x * 0.5, sz.y * 0.16), 78, Color("ffe2c0"), 14, Color(0.25, 0.08, 0.0, 0.8))
+	U.text_c(title, U.font("body"), "Relight the hearth. Reclaim the dark.", Vector2(sz.x * 0.5, sz.y * 0.16 + 66), 24, Color(1.0, 0.75, 0.5, 0.85))

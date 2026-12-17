@@ -1,0 +1,463 @@
+extends RefCounted
+## All game content: biomes, tiles, items, recipes, creatures, bosses, story.
+## Tables that follow a pattern (gear tiers, ores) are built in _static_init().
+
+const TS := 56.0 # pixels per tile
+const CH := 16 # tiles per chunk side
+const HEARTH_SAFE := 10.0
+
+# ---------------- biomes (rings around the hearth) ----------------
+# r: outer radius in tiles. tier: pickaxe tier needed for its walls.
+const BIOMES := [
+	{"id": "cinder", "n": "Cinder Hollow", "r": 70.0, "floor": "ash", "wall": "cinder", "ore": "copper", "gem": "amber", "mat": "chitin",
+		"food": "glowcap", "enemies": ["grub", "mite", "husk"], "boss": "rootmaw", "map": "6b4a3a", "fl": "3a2a22", "amb": 0.0,
+		"open": 0.08, "liquid": ""},
+	{"id": "moss", "n": "Mossway", "r": 150.0, "floor": "moss", "wall": "mossrock", "ore": "iron", "gem": "jade", "mat": "spore_sac",
+		"food": "sporecap", "enemies": ["crawler", "spitter", "shroom"], "boss": "bloomwarden", "map": "3f5e34", "fl": "263a22", "amb": 0.0,
+		"open": 0.12, "liquid": "water"},
+	{"id": "ash", "n": "Ashen Hollows", "r": 240.0, "floor": "basalt", "wall": "obsidian", "ore": "emberite", "gem": "ruby", "mat": "cinder_core",
+		"food": "firebloom", "enemies": ["imp", "slug", "wraith"], "boss": "kilnking", "map": "5a2a24", "fl": "2c1b19", "amb": 0.0,
+		"open": 0.1, "liquid": "lava"},
+	{"id": "glass", "n": "Glasswater", "r": 340.0, "floor": "sand", "wall": "glassrock", "ore": "silverine", "gem": "aquamarine", "mat": "shell_plate",
+		"food": "lakereed", "enemies": ["crab", "wisp", "eel"], "boss": "shoalmirror", "map": "2f5a6e", "fl": "4a5560", "amb": 0.0,
+		"open": 0.14, "liquid": "water"},
+	{"id": "bastion", "n": "Sunken Bastion", "r": 450.0, "floor": "tiles", "wall": "bastion", "ore": "aurum", "gem": "topaz", "mat": "brass_cog",
+		"food": "goldmoss", "enemies": ["sentry", "cultist", "hound"], "boss": "brasswarden", "map": "6e6040", "fl": "3c3628", "amb": 0.0,
+		"open": 0.12, "liquid": "water"},
+	{"id": "rime", "n": "Rimefrost Deep", "r": 570.0, "floor": "snow", "wall": "rime", "ore": "froststeel", "gem": "opal", "mat": "hoarhide",
+		"food": "frostberry", "enemies": ["wight", "beetle", "hoarbeast"], "boss": "hoarfang", "map": "8fb4c8", "fl": "5a6a78", "amb": 0.0,
+		"open": 0.12, "liquid": "ice"},
+	{"id": "veil", "n": "Veilheart", "r": 700.0, "floor": "veilfloor", "wall": "veilstone", "ore": "voidglass", "gem": "voidstone", "mat": "veil_silk",
+		"food": "duskbloom", "enemies": ["stalker", "eye", "shade"], "boss": "veilmother", "map": "4a2f6e", "fl": "241a33", "amb": 0.0,
+		"open": 0.12, "liquid": "lava"},
+	{"id": "beyond", "n": "The Beyond", "r": 1.0e9, "floor": "star", "wall": "starrock", "ore": "starsteel", "gem": "starshard", "mat": "star_mote",
+		"food": "starpetal", "enemies": ["voidling", "stalker", "hoarbeast", "eye", "wraith", "sentry"], "boss": "echo", "map": "2a2f4a", "fl": "141829", "amb": 0.0,
+		"open": 0.14, "liquid": "water"},
+]
+
+const METALS := [
+	{"id": "copper", "n": "Copper", "c": "e0874e"},
+	{"id": "iron", "n": "Iron", "c": "b8c0c8"},
+	{"id": "emberite", "n": "Emberite", "c": "ff6a2a"},
+	{"id": "silverine", "n": "Silverine", "c": "c4ecff"},
+	{"id": "aurum", "n": "Aurum", "c": "ffcc4d"},
+	{"id": "froststeel", "n": "Froststeel", "c": "7fd0ff"},
+	{"id": "voidglass", "n": "Voidglass", "c": "a678ff"},
+	{"id": "starsteel", "n": "Starsteel", "c": "fff0b0"},
+]
+
+const GEMS := [
+	{"id": "amber", "n": "Amber", "c": "ffad3a", "stat": "regen", "v": 0.6, "d": "Health regeneration"},
+	{"id": "jade", "n": "Jade", "c": "47d98a", "stat": "luck", "v": 20.0, "d": "Bonus loot chance"},
+	{"id": "ruby", "n": "Ruby", "c": "ff3a5a", "stat": "dmgp", "v": 12.0, "d": "Damage"},
+	{"id": "aquamarine", "n": "Aquamarine", "c": "5ae0ff", "stat": "speedp", "v": 8.0, "d": "Move speed"},
+	{"id": "topaz", "n": "Topaz", "c": "ffd54a", "stat": "minep", "v": 18.0, "d": "Mining power"},
+	{"id": "opal", "n": "Opal", "c": "eadcff", "stat": "armorp", "v": 15.0, "d": "Armour"},
+	{"id": "voidstone", "n": "Voidstone", "c": "8a4aff", "stat": "crit", "v": 8.0, "d": "Critical chance"},
+	{"id": "starshard", "n": "Starshard", "c": "fff6c8", "stat": "allp", "v": 10.0, "d": "Every stat"},
+]
+
+const MATS := {
+	"chitin": ["Grub Chitin", "c8a070"], "spore_sac": ["Spore Sac", "a8e060"], "cinder_core": ["Cinder Core", "ff7a30"],
+	"shell_plate": ["Shell Plate", "8ad8e8"], "brass_cog": ["Brass Cog", "e0b040"], "hoarhide": ["Hoarhide", "d8e4ee"],
+	"veil_silk": ["Veil Silk", "9a6ae0"], "star_mote": ["Star Mote", "fff2a0"],
+}
+
+const FOODS := {
+	"glowcap": ["Glowcap", "6fe0ff", 0.12], "sporecap": ["Sporecap", "c0e070", 0.14], "firebloom": ["Firebloom", "ff6a40", 0.16],
+	"lakereed": ["Lakereed", "60d0a0", 0.18], "goldmoss": ["Goldmoss", "ffd860", 0.2], "frostberry": ["Frostberry", "90b8ff", 0.22],
+	"duskbloom": ["Duskbloom", "c070ff", 0.24], "starpetal": ["Starpetal", "fff0c0", 0.3],
+}
+
+# meals: cookpot. buff lasts 10 minutes.
+const MEALS := [
+	{"id": "glow_soup", "n": "Glowcap Soup", "cost": {"glowcap": 3}, "heal": 0.35, "buff": {"regen": 1.5}, "d": "Restores health over time.", "c": "6fe0ff"},
+	{"id": "spore_stew", "n": "Spore Stew", "cost": {"sporecap": 2, "glowcap": 1}, "heal": 0.3, "buff": {"minep": 30.0, "mspeed": 15.0}, "d": "Mining power +30%, mining speed +15%.", "c": "c0e070"},
+	{"id": "ember_chili", "n": "Ember Chili", "cost": {"firebloom": 2, "sporecap": 1}, "heal": 0.3, "buff": {"dmgp": 20.0}, "d": "Damage +20%.", "c": "ff6a40"},
+	{"id": "reed_salad", "n": "Reed Salad", "cost": {"lakereed": 2, "firebloom": 1}, "heal": 0.3, "buff": {"speedp": 15.0, "light": 2.0}, "d": "Move speed +15%, light +2.", "c": "60d0a0"},
+	{"id": "gold_broth", "n": "Golden Broth", "cost": {"goldmoss": 2, "lakereed": 1}, "heal": 0.35, "buff": {"luck": 40.0, "xpp": 25.0}, "d": "Loot +40%, skill XP +25%.", "c": "ffd860"},
+	{"id": "frost_tart", "n": "Frostberry Tart", "cost": {"frostberry": 2, "goldmoss": 1}, "heal": 0.4, "buff": {"armorp": 30.0, "regen": 1.0}, "d": "Armour +30%, regeneration.", "c": "90b8ff"},
+	{"id": "dusk_pie", "n": "Duskbloom Pie", "cost": {"duskbloom": 2, "frostberry": 1}, "heal": 0.4, "buff": {"crit": 15.0, "critd": 50.0}, "d": "Critical chance +15%, critical damage +50%.", "c": "c070ff"},
+	{"id": "star_feast", "n": "Starfeast", "cost": {"starpetal": 2, "duskbloom": 1, "glowcap": 2}, "heal": 0.6, "buff": {"allp": 20.0, "regen": 2.0}, "d": "Everything +20%.", "c": "fff0c0"},
+]
+
+const POTIONS := [
+	{"id": "tonic_1", "n": "Glow Tonic", "cost": {"glowcap": 2, "chitin": 1}, "heal": 0.45, "st": "workbench", "c": "6fe0ff"},
+	{"id": "tonic_2", "n": "Spore Tonic", "cost": {"sporecap": 2, "spore_sac": 1}, "heal": 0.6, "st": "alchemy", "c": "a8e060"},
+	{"id": "tonic_3", "n": "Ember Draught", "cost": {"firebloom": 2, "cinder_core": 1, "lakereed": 1}, "heal": 0.75, "st": "alchemy", "c": "ff7a30"},
+	{"id": "tonic_4", "n": "Starlight Elixir", "cost": {"frostberry": 2, "hoarhide": 1, "duskbloom": 1}, "heal": 1.0, "st": "alchemy", "c": "fff2a0"},
+]
+
+# ---------------- creatures ----------------
+# ai: chase, swarm, dash, shoot, turret, tank, blink, trail
+const ENEMIES := {
+	"grub": {"n": "Gloomgrub", "ai": "chase", "hp": 32.0, "dmg": 8.0, "spd": 1.7, "r": 0.42, "c": "c8a070", "xp": 3},
+	"mite": {"n": "Ash Mite", "ai": "swarm", "hp": 12.0, "dmg": 5.0, "spd": 3.6, "r": 0.28, "c": "a08070", "xp": 1},
+	"husk": {"n": "Hollow Husk", "ai": "dash", "hp": 48.0, "dmg": 12.0, "spd": 1.5, "r": 0.48, "c": "8a6a58", "xp": 5},
+	"crawler": {"n": "Moss Crawler", "ai": "chase", "hp": 38.0, "dmg": 9.0, "spd": 2.1, "r": 0.44, "c": "6aa050", "xp": 4},
+	"spitter": {"n": "Spore Spitter", "ai": "shoot", "hp": 28.0, "dmg": 8.0, "spd": 1.4, "r": 0.4, "c": "b8e070", "xp": 4, "shot": "a8e060"},
+	"shroom": {"n": "Shroom Brute", "ai": "tank", "hp": 110.0, "dmg": 16.0, "spd": 1.1, "r": 0.62, "c": "c08860", "xp": 9},
+	"imp": {"n": "Cinder Imp", "ai": "dash", "hp": 34.0, "dmg": 11.0, "spd": 2.6, "r": 0.36, "c": "ff6a30", "xp": 5},
+	"slug": {"n": "Magma Slug", "ai": "trail", "hp": 70.0, "dmg": 12.0, "spd": 1.0, "r": 0.5, "c": "ff8a40", "xp": 7},
+	"wraith": {"n": "Ash Wraith", "ai": "shoot", "hp": 40.0, "dmg": 10.0, "spd": 1.8, "r": 0.42, "c": "c0a0a0", "xp": 6, "shot": "ff9a50"},
+	"crab": {"n": "Shard Crab", "ai": "tank", "hp": 120.0, "dmg": 14.0, "spd": 1.3, "r": 0.55, "c": "8ad8e8", "xp": 9},
+	"wisp": {"n": "Prism Wisp", "ai": "shoot", "hp": 30.0, "dmg": 9.0, "spd": 2.2, "r": 0.34, "c": "c8f4ff", "xp": 6, "shot": "8af0ff"},
+	"eel": {"n": "Glass Eel", "ai": "dash", "hp": 50.0, "dmg": 13.0, "spd": 2.4, "r": 0.4, "c": "5ab8d8", "xp": 6},
+	"sentry": {"n": "Brass Sentry", "ai": "turret", "hp": 90.0, "dmg": 10.0, "spd": 0.0, "r": 0.5, "c": "e0b040", "xp": 8, "shot": "ffd060"},
+	"cultist": {"n": "Veil Cultist", "ai": "blink", "hp": 55.0, "dmg": 11.0, "spd": 1.8, "r": 0.42, "c": "8a6ab0", "xp": 8, "shot": "b080ff"},
+	"hound": {"n": "Bone Hound", "ai": "swarm", "hp": 30.0, "dmg": 9.0, "spd": 3.4, "r": 0.4, "c": "e0d8c0", "xp": 4},
+	"wight": {"n": "Frost Wight", "ai": "shoot", "hp": 48.0, "dmg": 11.0, "spd": 1.9, "r": 0.42, "c": "c8e8ff", "xp": 8, "shot": "a0e0ff"},
+	"beetle": {"n": "Rime Beetle", "ai": "tank", "hp": 140.0, "dmg": 15.0, "spd": 1.3, "r": 0.58, "c": "7fb0d0", "xp": 10},
+	"hoarbeast": {"n": "Hoarbeast", "ai": "dash", "hp": 95.0, "dmg": 18.0, "spd": 2.2, "r": 0.62, "c": "e8eef4", "xp": 12},
+	"stalker": {"n": "Veil Stalker", "ai": "blink", "hp": 60.0, "dmg": 14.0, "spd": 2.6, "r": 0.44, "c": "6a3ab0", "xp": 10, "shot": "a060ff"},
+	"eye": {"n": "Gazer", "ai": "turret", "hp": 70.0, "dmg": 11.0, "spd": 0.6, "r": 0.48, "c": "ff4a8a", "xp": 10, "shot": "ff6aa0"},
+	"shade": {"n": "Shade", "ai": "swarm", "hp": 26.0, "dmg": 9.0, "spd": 3.8, "r": 0.34, "c": "3a2a5a", "xp": 4},
+	"voidling": {"n": "Voidling", "ai": "swarm", "hp": 40.0, "dmg": 11.0, "spd": 3.4, "r": 0.36, "c": "7a5aff", "xp": 6},
+}
+
+# Boss attack patterns are run in order, looping. phase 2 below half health adds extra.
+const BOSSES := {
+	"rootmaw": {"n": "The Rootmaw", "t": "Gnarled mouth of the old roots", "hp": 900.0, "dmg": 14.0, "spd": 1.6, "r": 1.3, "c": "8a5a3a",
+		"pat": ["burrow", "ring:10", "summon:grub:3", "slam"], "p2": ["burrow", "ring:16"], "unique": "rootbreaker"},
+	"bloomwarden": {"n": "The Bloomwarden", "t": "Gardener of the drowned light", "hp": 1100.0, "dmg": 15.0, "spd": 1.4, "r": 1.35, "c": "8ac060",
+		"pat": ["ring:12", "summon:crawler:3", "fan:5", "rain:4"], "p2": ["spiral", "summon:spitter:2"], "unique": "bloombow"},
+	"kilnking": {"n": "The Kiln King", "t": "Crowned in slag and spite", "hp": 1300.0, "dmg": 17.0, "spd": 1.8, "r": 1.4, "c": "ff6a30",
+		"pat": ["charge", "fan:7", "rain:5", "charge"], "p2": ["ring:18", "charge"], "unique": "kilncrown", "trail": true},
+	"shoalmirror": {"n": "Shoalmirror", "t": "The lake that learned to bite", "hp": 1500.0, "dmg": 17.0, "spd": 2.0, "r": 1.35, "c": "8ae0ff",
+		"pat": ["spiral", "charge", "ring:16", "rain:6"], "p2": ["blink", "fan:9", "spiral"], "unique": "mirroredge"},
+	"brasswarden": {"n": "The Brass Warden", "t": "Last guard of a sunken throne", "hp": 1800.0, "dmg": 18.0, "spd": 1.2, "r": 1.45, "c": "e0b040",
+		"pat": ["beam", "summon:sentry:2", "fan:9", "ring:20"], "p2": ["beam", "rain:8"], "unique": "aegis"},
+	"hoarfang": {"n": "Old Hoarfang", "t": "Winter with teeth", "hp": 2100.0, "dmg": 20.0, "spd": 2.2, "r": 1.5, "c": "e8f4ff",
+		"pat": ["charge", "rain:8", "fan:11", "charge"], "p2": ["spiral", "charge", "rain:10"], "unique": "hoarfang_fang"},
+	"veilmother": {"n": "The Veilmother", "t": "She who swallowed the sun", "hp": 2800.0, "dmg": 22.0, "spd": 1.6, "r": 1.6, "c": "8a4aff",
+		"pat": ["blink", "spiral", "beam", "rain:10", "summon:shade:4", "ring:24"], "p2": ["blink", "spiral", "beam", "ring:30"], "unique": "veilpiercer"},
+}
+
+# ---------------- story ----------------
+const STORY := {
+	"intro": ["Wick", "Oh! You're awake. Good. I was starting to talk to the rocks.\n\nI'm Wick, the last spark of this hearth. Long ago the Veilmother swallowed the sun-ember and pulled a shroud over the world. We call it the Cinderveil. Everything down here has been dark and hungry since.\n\nThe ember broke into seven shards. Each one is held by something big, ugly and very proud of itself. Bring them back and I can burn bright again.\n\nStart small. Pull up some roots, make a workbench, and light a few torches. The dark is braver than it looks."],
+	"boss_0": ["Wick", "The Rootmaw is down! Feel that? The hearth is warmer already.\n\nWith this shard I can temper copper into a proper pick. The green glow past the old veil wall is the Mossway. Mind the spores."],
+	"boss_1": ["Wick", "Two shards! The Bloomwarden won't be pruning anyone now.\n\nI can teach your pick to bite iron. Past the Mossway the rock runs hot: the Ashen Hollows. Bring water. Or don't, it'll just boil."],
+	"boss_2": ["Wick", "The Kiln King has cooled off permanently. Ha!\n\nThat's three. Emberite will cut glassrock. Beyond the ash lies Glasswater, where the lakes still remember daylight."],
+	"boss_3": ["Wick", "Shoalmirror shattered. Four shards, and I can almost see the ceiling!\n\nSilverine picks will open the Sunken Bastion. People lived there once. Something still guards their gate."],
+	"boss_4": ["Wick", "The Brass Warden finally gets to rest.\n\nFive. The cold beyond the Bastion is older than the Veil itself. Rimefrost Deep. Eat something warm before you go."],
+	"boss_5": ["Wick", "Old Hoarfang won't be hoarding anything.\n\nSix shards. One left, and it's inside her. The Veilheart is the last ring. When you're ready, I'll be right here. Burning."],
+	"boss_6": ["Wick", "...You did it. You actually did it.\n\nThe Veilmother is gone and the sun-ember is whole. Look up! The Cinderveil is thinning.\n\nBut something past the Veilheart is stirring. The Beyond. Echoes of everything you've beaten are gathering out there, stronger than before. The world down here goes on and on. So do we."],
+	"beyond": ["Wick", "Welcome to the Beyond. Out here the rings stop counting. Every step outward the dark gets meaner and the treasure gets shinier.\n\nEcho altars wake old bosses with new tricks. Starsteel waits for anyone stubborn enough. That's you."],
+	"altar": ["Wick", "That's a boss altar. Step into the ring around it and whatever sleeps there will wake up. Make sure you've eaten and your gear is ready."],
+}
+
+const TIPS := [
+	"Hold the action button to keep swinging. It attacks enemies in reach, otherwise it mines the wall you face.",
+	"Torches stop creatures from appearing nearby. Light up your base.",
+	"Glowcaps can be eaten or planted in a planter to grow more.",
+	"The compass points at this ring's boss altar.",
+	"Upgrade gear at the anvil. Every level adds 12% to its stats, forever.",
+	"Wick posts new requests at the hearth. They pay out well.",
+	"Waystones let you teleport between places you've built them.",
+]
+
+# ---------------- relics (found in caches) ----------------
+const RELICS := [
+	["r_coin", "Miner's Lucky Coin", "luck", 10.0], ["r_lens", "Cracked Lens", "crit", 3.0], ["r_band", "Copper Band", "maxhp", 25.0],
+	["r_boot", "Old Boot", "speedp", 4.0], ["r_tooth", "Grub Tooth", "dmgp", 5.0], ["r_lamp", "Tin Lamp", "light", 1.0],
+	["r_pick", "Bent Pick Head", "minep", 8.0], ["r_moss", "Pressed Moss", "regen", 0.3], ["r_spore", "Spore Locket", "luck", 12.0],
+	["r_ember", "Cold Ember", "dmgp", 6.0], ["r_glass", "Sea Glass", "armorp", 6.0], ["r_pearl", "Tidepearl", "maxhp", 50.0],
+	["r_gear", "Brass Gear", "mspeed", 8.0], ["r_crown", "Small Crown", "luck", 15.0], ["r_tablet", "Bastion Tablet", "xpp", 10.0],
+	["r_icicle", "Eternal Icicle", "crit", 4.0], ["r_hide", "Hoarfang Tuft", "armorp", 8.0], ["r_eye", "Glass Eye", "critd", 20.0],
+	["r_silk", "Veil Thread", "speedp", 5.0], ["r_mask", "Cultist Mask", "dmgp", 8.0], ["r_star", "Fallen Star", "allp", 4.0],
+	["r_bell", "Silent Bell", "regen", 0.6], ["r_key", "Rusted Key", "luck", 8.0], ["r_map", "Torn Map", "speedp", 3.0],
+	["r_horn", "Hollow Horn", "maxhp", 40.0], ["r_quill", "Ink Quill", "xpp", 8.0], ["r_dice", "Bone Dice", "crit", 5.0],
+	["r_feather", "Ash Feather", "speedp", 4.0], ["r_compass", "Spinning Compass", "light", 1.0], ["r_heart", "Stone Heart", "armorp", 10.0],
+	["r_ring", "Wedding Ring", "regen", 0.5], ["r_seed", "First Seed", "luck", 10.0], ["r_clock", "Stopped Clock", "mspeed", 10.0],
+	["r_skull", "Polished Skull", "dmgp", 10.0], ["r_candle", "Endless Candle", "light", 2.0], ["r_scale", "Leviathan Scale", "maxhp", 80.0],
+]
+
+const SKILLS := [
+	{"id": "mining", "n": "Mining", "i": "pickaxe", "d": "+4% mining power per level", "stat": "minep", "per": 4.0},
+	{"id": "melee", "n": "Melee", "i": "sword", "d": "+3% melee damage per level", "stat": "meleep", "per": 3.0},
+	{"id": "ranged", "n": "Ranged", "i": "crosshair", "d": "+3% ranged damage per level", "stat": "rangedp", "per": 3.0},
+	{"id": "vitality", "n": "Vitality", "i": "heart", "d": "+12 max health per level", "stat": "maxhp", "per": 12.0},
+	{"id": "foraging", "n": "Foraging", "i": "sprout", "d": "+3% chance of double harvests per level", "stat": "forage", "per": 3.0},
+	{"id": "explorer", "n": "Explorer", "i": "compass", "d": "+1.5% move speed per level", "stat": "speedp", "per": 1.5},
+]
+
+# ---------------- built tables ----------------
+static var ITEMS := {}
+static var RECIPES: Array = []
+static var BLOCKS: Array = []
+static var BLOCK_ID := {}
+static var GROUNDS: Array = []
+static var GROUND_ID := {}
+static var GEAR_NAMES := {
+	"pick": "Pickaxe", "sword": "Sword", "ranged": "", "helm": "Helm", "chest": "Cuirass", "boots": "Greaves",
+}
+const RANGED_NAMES := ["Sling", "Shortbow", "Flamebow", "Glass Repeater", "Gilded Longbow", "Rime Crossbow", "Void Staff", "Star Scepter"]
+
+
+static func _static_init() -> void:
+	_build_items()
+	_build_tiles()
+	_build_recipes()
+
+
+static func _item(id: String, d: Dictionary) -> void:
+	d["id"] = id
+	if not d.has("stack"):
+		d["stack"] = 999
+	ITEMS[id] = d
+
+
+static func gear_stats(slot: String, t: int) -> Dictionary:
+	var p := pow(1.9, t)
+	var a := pow(1.55, t)
+	match slot:
+		"pick":
+			return {"mine": 12.0 * pow(1.85, t), "melee": 4.0 * p}
+		"sword":
+			return {"melee": 10.0 * p}
+		"ranged":
+			return {"ranged": 7.5 * p}
+		"helm":
+			return {"armor": 3.0 * a, "maxhp": 10.0 * a}
+		"chest":
+			return {"armor": 5.0 * a, "maxhp": 20.0 * a}
+		"boots":
+			return {"armor": 2.4 * a, "maxhp": 8.0 * a, "speedp": 2.0 + t * 0.5}
+	return {}
+
+
+static func _build_items() -> void:
+	_item("wood", {"n": "Rootwood", "k": "mat", "c": "a0704a", "d": "Tough, twisting wood pulled from cave roots."})
+	_item("fiber", {"n": "Fiber", "k": "mat", "c": "b8c070", "d": "Stringy plant fiber."})
+	_item("stone", {"n": "Stone", "k": "mat", "c": "8a8078", "d": "Rubble from mined walls."})
+	_item("torch", {"n": "Torch", "k": "place", "place": "torch", "c": "ffb04a", "d": "Lights the dark and keeps creatures away."})
+	for m in METALS.size():
+		var M: Dictionary = METALS[m]
+		_item(M["id"] + "_ore", {"n": M["n"] + " Ore", "k": "mat", "c": M["c"], "tier": m + 1, "d": "Smelt it in a furnace."})
+		_item(M["id"] + "_bar", {"n": M["n"] + " Bar", "k": "mat", "c": M["c"], "tier": m + 1, "d": "Used for tier %d gear." % (m + 1)})
+	for g in GEMS.size():
+		var G: Dictionary = GEMS[g]
+		_item(G["id"], {"n": G["n"], "k": "mat", "c": G["c"], "tier": g + 1, "d": "A rare gem. Set it in a charm."})
+		var st := {}
+		st[G["stat"]] = G["v"]
+		_item(G["id"] + "_charm", {"n": G["n"] + " Charm", "k": "charm", "c": G["c"], "tier": g + 1, "stats": st, "stack": 1, "d": G["d"] + "."})
+	for k in MATS:
+		_item(k, {"n": MATS[k][0], "k": "mat", "c": MATS[k][1], "d": "Dropped by creatures."})
+	for k in FOODS:
+		_item(k, {"n": FOODS[k][0], "k": "food", "c": FOODS[k][1], "heal": FOODS[k][2], "plant": true, "d": "Eat it, or grow more in a planter."})
+	for m in MEALS:
+		_item(m["id"], {"n": m["n"], "k": "food", "c": m["c"], "heal": m["heal"], "buff": m["buff"], "d": m["d"]})
+	for p in POTIONS:
+		_item(p["id"], {"n": p["n"], "k": "potion", "c": p["c"], "heal": p["heal"], "d": "Restores %d%% health instantly." % int(p["heal"] * 100.0)})
+	_item("return_rune", {"n": "Return Rune", "k": "rune", "c": "ffb04a", "d": "Carries you home to the hearth."})
+	_item("bomb", {"n": "Cinder Bomb", "k": "bomb", "c": "ff5a2a", "d": "Blasts walls and creatures around where it lands."})
+	# placeables
+	var places := {
+		"workbench": ["Workbench", "a0704a", "Crafts tools, furniture and more."],
+		"furnace": ["Furnace", "ff8a40", "Smelts ore into bars."],
+		"anvil": ["Anvil", "b8c0c8", "Forges gear and upgrades it."],
+		"cookpot": ["Cookpot", "c08860", "Cooks meals that grant long buffs."],
+		"alchemy": ["Alchemy Table", "a8e060", "Brews strong tonics."],
+		"arcane": ["Arcane Forge", "a678ff", "Forges the strongest gear and charms."],
+		"chest": ["Chest", "c09060", "Stores 30 stacks of items."],
+		"planter": ["Planter", "7a5a3a", "Plant food here to grow more."],
+		"lamp": ["Lamp Post", "ffd080", "A bright, steady light."],
+		"waystone": ["Waystone", "8ae0ff", "Teleport between waystones."],
+		"door": ["Door", "a0704a", "Lets you through, keeps creatures out."],
+		"wall_wood": ["Wood Wall", "a0704a", "A simple wall."],
+		"wall_brick": ["Stone Wall", "8a8078", "A sturdy wall."],
+		"floor_planks": ["Plank Floor", "b08050", "Creatures don't spawn on built floors."],
+		"floor_flag": ["Flagstone Floor", "9a9088", "Creatures don't spawn on built floors."],
+	}
+	for k in places:
+		var d := {"n": places[k][0], "k": "place", "c": places[k][1], "d": places[k][2]}
+		if k.begins_with("floor_"):
+			d["floor"] = k
+		else:
+			d["place"] = k
+		_item(k, d)
+	# gear
+	for t in range(1, 9):
+		var M: Dictionary = METALS[t - 1]
+		for slot in ["pick", "sword", "ranged", "helm", "chest", "boots"]:
+			var nm: String = RANGED_NAMES[t - 1] if slot == "ranged" else M["n"] + " " + GEAR_NAMES[slot]
+			var d := {"n": nm, "k": slot, "tier": t, "c": M["c"], "stack": 1, "stats": gear_stats(slot, t)}
+			if slot == "pick":
+				d["d"] = "Mines walls up to tier %d." % t
+			_item("%s_%d" % [slot, t], d)
+	_item("pick_0", {"n": "Worn Pick", "k": "pick", "tier": 0, "c": "8a7a6a", "stack": 1, "stats": gear_stats("pick", 0), "d": "Mines the soft walls of Cinder Hollow."})
+	_item("sword_0", {"n": "Root Club", "k": "sword", "tier": 0, "c": "a0704a", "stack": 1, "stats": gear_stats("sword", 0)})
+	var lan := [["lantern_1", "Glow Lantern", 1, 2.0, "6fe0ff"], ["lantern_2", "Ember Lantern", 3, 3.5, "ff8a40"],
+		["lantern_3", "Gilded Lantern", 5, 5.0, "ffd860"], ["lantern_4", "Star Lantern", 8, 7.0, "fff0c0"]]
+	for l in lan:
+		_item(l[0], {"n": l[1], "k": "lantern", "tier": l[2], "c": l[4], "stack": 1, "stats": {"light": l[3], "regen": l[2] * 0.15}, "d": "Lights a wider area around you."})
+	# boss uniques
+	var u := {
+		"rootbreaker": ["Rootbreaker", "sword", 2, {"melee": 26.0, "mine": 30.0, "arc": 40.0}, "8a5a3a", "A heavy maul. Wide swings that also mine."],
+		"bloombow": ["Bloomwarden's Bow", "ranged", 3, {"ranged": 34.0, "poison": 1.0}, "8ac060", "Arrows poison their targets."],
+		"kilncrown": ["Kiln Crown", "helm", 4, {"armor": 20.0, "maxhp": 60.0, "burn": 1.0, "dmgp": 10.0}, "ff6a30", "Your hits set creatures on fire."],
+		"mirroredge": ["Mirror Edge", "sword", 5, {"melee": 135.0, "chain": 2.0}, "8ae0ff", "Hits leap to two more creatures."],
+		"aegis": ["Warden's Aegis", "chest", 6, {"armor": 60.0, "maxhp": 260.0, "thorns": 40.0}, "e0b040", "Attackers take damage back."],
+		"hoarfang_fang": ["Hoarfang Fang", "sword", 7, {"melee": 520.0, "crit": 15.0, "freeze": 1.0}, "e8f4ff", "Fast, cold, and very sharp."],
+		"veilpiercer": ["Veilpiercer", "ranged", 8, {"ranged": 900.0, "pierce": 3.0}, "8a4aff", "Bolts pass through every creature in a line."],
+	}
+	for k in u:
+		_item(k, {"n": u[k][0], "k": u[k][1], "tier": u[k][2], "stats": u[k][3], "c": u[k][4], "d": u[k][5], "stack": 1, "unique": true})
+
+
+# ---------------- tiles ----------------
+
+static func _block(id: String, d: Dictionary) -> void:
+	d["id"] = id
+	d["i"] = BLOCKS.size()
+	for k in [["solid", true], ["hp", 30.0], ["tier", 0], ["kind", "wall"], ["drop", ""], ["dn", 1], ["light", 0.0], ["lc", "ffffff"]]:
+		if not d.has(k[0]):
+			d[k[0]] = k[1]
+	BLOCK_ID[id] = BLOCKS.size()
+	BLOCKS.append(d)
+
+
+static func _ground(id: String, d: Dictionary) -> void:
+	d["id"] = id
+	d["i"] = GROUNDS.size()
+	GROUND_ID[id] = GROUNDS.size()
+	GROUNDS.append(d)
+
+
+static func wall_hp(ring: int) -> float:
+	return 36.0 * pow(1.85, ring)
+
+
+static func _build_tiles() -> void:
+	_block("air", {"solid": false, "kind": "air", "hp": 0.0})
+	for r in BIOMES.size():
+		var B: Dictionary = BIOMES[r]
+		_block("w_" + B["wall"], {"tier": r, "hp": wall_hp(r), "drop": "stone", "map": B["map"], "ring": r})
+		_block("o_" + B["ore"], {"tier": r, "hp": wall_hp(r) * 1.6, "drop": B["ore"] + "_ore", "dn": 2, "kind": "ore", "map": METALS[r]["c"], "ring": r, "light": 0.25, "lc": METALS[r]["c"]})
+		_block("g_" + B["gem"], {"tier": r, "hp": wall_hp(r) * 2.5, "drop": B["gem"], "kind": "ore", "map": GEMS[r]["c"], "ring": r, "light": 0.45, "lc": GEMS[r]["c"]})
+		if r > 0:
+			_block("veil_%d" % r, {"tier": r, "hp": wall_hp(r) * 3.0, "drop": "", "kind": "veil", "map": "161320", "ring": r})
+		_block("plant_" + B["food"], {"solid": false, "kind": "plant", "hp": 1.0, "drop": B["food"], "map": FOODS[B["food"]][1], "ring": r,
+			"light": 0.35 if r in [0, 6, 7] else 0.0, "lc": FOODS[B["food"]][1]})
+		_block("rock_" + B["id"], {"kind": "deco", "hp": wall_hp(r) * 0.5, "tier": 0, "drop": "stone", "map": B["map"], "ring": r})
+	_block("roots", {"solid": false, "kind": "plant", "hp": 1.0, "drop": "wood", "dn": 2, "map": "8a6040"})
+	_block("fiberweed", {"solid": false, "kind": "plant", "hp": 1.0, "drop": "fiber", "dn": 2, "map": "a0b060"})
+	_block("pot", {"kind": "breakable", "hp": 1.0, "map": "a08060"})
+	_block("cache", {"kind": "cache", "hp": 1.0, "map": "ffcc4d", "light": 0.3, "lc": "ffcc4d"})
+	_block("hearth", {"kind": "hearth", "hp": 0.0, "tier": 99, "map": "ffb04a", "light": 1.0, "lc": "ffb060"})
+	for r in BIOMES.size():
+		_block("altar_%d" % r, {"kind": "altar", "hp": 0.0, "tier": 99, "map": "ff3a5a", "light": 0.6, "lc": "ff5a6a", "ring": r})
+	var built := {
+		"torch": {"solid": false, "kind": "torch", "hp": 1.0, "light": 0.95, "lc": "ffb060", "map": "ffb04a"},
+		"lamp": {"solid": true, "kind": "torch", "hp": 10.0, "light": 1.25, "lc": "ffe0a0", "map": "ffd080"},
+		"workbench": {"kind": "station", "hp": 10.0, "map": "a0704a"},
+		"furnace": {"kind": "station", "hp": 10.0, "map": "ff8a40", "light": 0.45, "lc": "ff8a40"},
+		"anvil": {"kind": "station", "hp": 10.0, "map": "b8c0c8"},
+		"cookpot": {"kind": "station", "hp": 10.0, "map": "c08860", "light": 0.3, "lc": "ffa060"},
+		"alchemy": {"kind": "station", "hp": 10.0, "map": "a8e060", "light": 0.3, "lc": "a8e060"},
+		"arcane": {"kind": "station", "hp": 10.0, "map": "a678ff", "light": 0.5, "lc": "a678ff"},
+		"chest": {"kind": "chest", "hp": 10.0, "map": "c09060"},
+		"planter": {"kind": "planter", "hp": 4.0, "map": "7a5a3a", "solid": false},
+		"waystone": {"kind": "waystone", "hp": 20.0, "map": "8ae0ff", "light": 0.6, "lc": "8ae0ff"},
+		"door": {"kind": "door", "hp": 10.0, "map": "a0704a", "solid": false},
+		"wall_wood": {"kind": "built", "hp": 20.0, "map": "8a6040"},
+		"wall_brick": {"kind": "built", "hp": 45.0, "map": "8a8078"},
+	}
+	for k in built:
+		var d: Dictionary = built[k]
+		d["drop"] = k
+		_block(k, d)
+	for r in BIOMES.size():
+		var B: Dictionary = BIOMES[r]
+		_ground(B["floor"], {"map": B["fl"], "ring": r})
+	for g in [["lava", "ff5a1a", true], ["water", "2a6a9a", false], ["ice", "a8d8f0", false], ["hearthstone", "6a5040", false],
+			["arena", "4a2a30", false], ["floor_planks", "7a5a3a", false], ["floor_flag", "6a6660", false]]:
+		_ground(g[0], {"map": g[1], "hurt": g[2]})
+
+
+static func bid(id: String) -> int:
+	return BLOCK_ID.get(id, 0)
+
+
+static func gid(id: String) -> int:
+	return GROUND_ID.get(id, 0)
+
+
+# ---------------- recipes ----------------
+
+static func _r(out: String, n: int, cost: Dictionary, st: String, hl: int = 0) -> void:
+	RECIPES.append({"out": out, "n": n, "cost": cost, "st": st, "hl": hl})
+
+
+static func _build_recipes() -> void:
+	_r("workbench", 1, {"wood": 6}, "")
+	_r("torch", 4, {"wood": 1, "fiber": 1}, "")
+	_r("planter", 1, {"wood": 4, "stone": 4}, "workbench")
+	_r("furnace", 1, {"stone": 15, "wood": 4}, "workbench")
+	_r("chest", 1, {"wood": 10}, "workbench")
+	_r("wall_wood", 2, {"wood": 2}, "workbench")
+	_r("wall_brick", 2, {"stone": 4}, "workbench")
+	_r("floor_planks", 4, {"wood": 2}, "workbench")
+	_r("floor_flag", 4, {"stone": 3}, "workbench")
+	_r("door", 1, {"wood": 4}, "workbench")
+	_r("sword_0", 1, {"wood": 6}, "workbench")
+	_r("anvil", 1, {"copper_bar": 6, "stone": 10}, "workbench")
+	_r("cookpot", 1, {"stone": 12, "copper_bar": 2}, "workbench")
+	_r("lamp", 1, {"copper_bar": 1, "glowcap": 1, "stone": 4}, "workbench")
+	_r("tonic_1", 2, POTIONS[0]["cost"], "workbench")
+	_r("return_rune", 2, {"stone": 6, "amber": 1}, "workbench")
+	_r("alchemy", 1, {"iron_bar": 6, "spore_sac": 4, "wood": 10}, "workbench", 1)
+	_r("waystone", 1, {"emberite_bar": 4, "stone": 20, "amber": 1}, "workbench", 2)
+	_r("bomb", 3, {"cinder_core": 1, "fiber": 2, "stone": 2}, "workbench", 2)
+	_r("arcane", 1, {"aurum_bar": 12, "topaz": 2, "brass_cog": 6}, "anvil", 4)
+	for m in METALS.size():
+		var id: String = METALS[m]["id"]
+		_r(id + "_bar", 1, {id + "_ore": 2}, "furnace")
+	for t in range(1, 9):
+		var bar: String = METALS[t - 1]["id"] + "_bar"
+		var mat := ""
+		if t >= 2:
+			mat = BIOMES[t - 2]["mat"]
+		var st := "anvil" if t <= 5 else "arcane"
+		var pc := {bar: 6, "wood": 4}
+		_r("pick_%d" % t, 1, pc, st, mini(t, 7))
+		_r("sword_%d" % t, 1, {bar: 8, "wood": 2}, st)
+		var rc := {bar: 6, "fiber": 6}
+		if mat != "":
+			rc[mat] = 3
+		_r("ranged_%d" % t, 1, rc, st)
+		var hc := {bar: 8}
+		var cc := {bar: 12}
+		var bc := {bar: 6}
+		if mat != "":
+			hc[mat] = 2
+			cc[mat] = 4
+			bc[mat] = 2
+		_r("helm_%d" % t, 1, hc, st)
+		_r("chest_%d" % t, 1, cc, st)
+		_r("boots_%d" % t, 1, bc, st)
+	for g in GEMS.size():
+		var bar: String = METALS[g]["id"] + "_bar"
+		_r(GEMS[g]["id"] + "_charm", 1, {GEMS[g]["id"]: 3, bar: 4}, "anvil" if g < 5 else "arcane")
+	_r("lantern_1", 1, {"copper_bar": 4, "glowcap": 3}, "anvil")
+	_r("lantern_2", 1, {"emberite_bar": 6, "cinder_core": 3}, "anvil")
+	_r("lantern_3", 1, {"aurum_bar": 8, "topaz": 1}, "anvil")
+	_r("lantern_4", 1, {"starsteel_bar": 10, "starshard": 2}, "arcane")
+	for m in MEALS:
+		_r(m["id"], 1, m["cost"], "cookpot")
+	for i in range(1, POTIONS.size()):
+		_r(POTIONS[i]["id"], 2, POTIONS[i]["cost"], POTIONS[i]["st"])
+
+
+const STATION_NAMES := {"": "By hand", "workbench": "Workbench", "furnace": "Furnace", "anvil": "Anvil", "cookpot": "Cookpot",
+	"alchemy": "Alchemy Table", "arcane": "Arcane Forge"}
+
+const STAT_NAMES := {
+	"melee": "Melee damage", "ranged": "Ranged damage", "mine": "Mining power", "armor": "Armour", "maxhp": "Max health",
+	"speedp": "Move speed", "light": "Light radius", "regen": "Regeneration", "luck": "Loot bonus", "dmgp": "Damage",
+	"minep": "Mining power", "mspeed": "Mining speed", "armorp": "Armour", "crit": "Critical chance", "critd": "Critical damage",
+	"allp": "Every stat", "xpp": "Skill XP", "thorns": "Thorns", "poison": "Poison", "burn": "Burn", "chain": "Chain hits",
+	"freeze": "Freeze", "pierce": "Pierce", "arc": "Swing width", "meleep": "Melee damage", "rangedp": "Ranged damage", "forage": "Double harvest",
+}
+const PCT_STATS := ["speedp", "luck", "dmgp", "minep", "mspeed", "armorp", "crit", "critd", "allp", "xpp", "meleep", "rangedp", "forage", "thorns", "arc"]

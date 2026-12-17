@@ -1,0 +1,659 @@
+extends Node
+## Save state, inventory, equipment, stats, crafting, skills and requests. Autoloaded as "Game".
+
+const D = preload("res://scripts/data.gd")
+const W = preload("res://scripts/world.gd")
+const SAVE := "user://cinderveil.json"
+const INV := 36
+const HOT := 6
+const CHEST := 30
+const EQ_SLOTS := ["pick", "sword", "ranged", "helm", "chest", "boots", "lantern", "charm1", "charm2"]
+
+signal changed
+signal toast(text: String, col: Color)
+signal overflow(id: String, n: int, lv: int)
+
+var s := {}
+var world: W
+var _stats := {}
+var _dirty := true
+var _save_t := 0.0
+var no_save := false
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	changed.connect(func(): _dirty = true)
+	if not load_game():
+		new_game(randi() % 1000000 + 1)
+
+
+func _process(delta: float) -> void:
+	_save_t += delta
+	if _save_t > 30.0:
+		_save_t = 0.0
+		save_game()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST or what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if not s.is_empty():
+			save_game()
+
+
+func fresh(seed: int) -> Dictionary:
+	var inv := []
+	inv.resize(INV)
+	var sk := {}
+	for k in D.SKILLS:
+		sk[k["id"]] = {"lv": 0, "xp": 0.0}
+	return {
+		"v": 1, "seed": seed, "time": 0.0, "pos": [0.0, 2.0 * D.TS], "hp": 100.0, "inv": inv,
+		"eq": {"pick": {"id": "pick_0", "n": 1, "lv": 0}}, "sel": 0, "bosses": {}, "echo": {}, "sk": sk, "relics": [],
+		"quests": [], "qdone": 0, "buff": {}, "story": {}, "pending": ["intro"], "st": {}, "rings": [0],
+		"settings": {"sfx": true, "music": true, "vib": true, "shake": true}, "world": {},
+	}
+
+
+func new_game(seed: int) -> void:
+	s = fresh(seed)
+	world = W.new()
+	world.setup(seed)
+	add_item("torch", 6)
+	add_item("glowcap", 4)
+	ensure_quests()
+	_dirty = true
+	changed.emit()
+
+
+func setting(k: String) -> bool:
+	return bool(s.get("settings", {}).get(k, true))
+
+
+func save_game() -> void:
+	if world == null or no_save:
+		return
+	s["world"] = world.to_save()
+	var f := FileAccess.open(SAVE, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(s))
+		f.close()
+	s["world"] = {}
+
+
+func load_game() -> bool:
+	if not FileAccess.file_exists(SAVE):
+		return false
+	var f := FileAccess.open(SAVE, FileAccess.READ)
+	if f == null:
+		return false
+	var data = JSON.parse_string(f.get_as_text())
+	f.close()
+	if typeof(data) != TYPE_DICTIONARY:
+		return false
+	var base := fresh(int(data.get("seed", 1)))
+	for k in base:
+		if not data.has(k):
+			data[k] = base[k]
+	s = data
+	s["seed"] = int(s["seed"])
+	s["sel"] = int(s["sel"])
+	var inv: Array = s["inv"]
+	inv.resize(INV)
+	for i in INV:
+		inv[i] = _norm(inv[i])
+	for k in s["eq"].keys():
+		s["eq"][k] = _norm(s["eq"][k])
+	for k in s["sk"]:
+		s["sk"][k]["lv"] = int(s["sk"][k]["lv"])
+	world = W.new()
+	world.setup(s["seed"])
+	world.from_save(s.get("world", {}))
+	_restore_meta()
+	s["world"] = {}
+	ensure_quests()
+	_dirty = true
+	return true
+
+
+func _norm(it) -> Variant:
+	if typeof(it) != TYPE_DICTIONARY:
+		return null
+	return {"id": str(it["id"]), "n": int(it.get("n", 1)), "lv": int(it.get("lv", 0))}
+
+
+func _restore_meta() -> void:
+	for cell in world.meta:
+		var m: Dictionary = world.meta[cell]
+		if m.has("inv"):
+			var a: Array = m["inv"]
+			for i in a.size():
+				a[i] = _norm(a[i])
+
+
+func reset() -> void:
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(SAVE))
+	new_game(randi() % 1000000 + 1)
+
+
+func stat_add(k: String, n: float = 1.0) -> void:
+	s["st"][k] = float(s["st"].get(k, 0.0)) + n
+
+
+func st(k: String) -> float:
+	return float(s["st"].get(k, 0.0))
+
+
+# ---------------- items ----------------
+
+static func item(id: String) -> Dictionary:
+	return D.ITEMS.get(id, {"n": id, "k": "mat", "c": "ffffff", "stack": 999, "id": id})
+
+
+func count(id: String, where: Array = []) -> int:
+	var a: Array = where if not where.is_empty() else s["inv"]
+	var n := 0
+	for it in a:
+		if it != null and it["id"] == id:
+			n += int(it["n"])
+	return n
+
+
+## Adds to an inventory array; returns how many did not fit.
+func add_to(a: Array, id: String, n: int, lv: int = 0) -> int:
+	var mx: int = item(id)["stack"]
+	if mx > 1:
+		for it in a:
+			if n <= 0:
+				break
+			if it != null and it["id"] == id and it["n"] < mx:
+				var put := mini(n, mx - int(it["n"]))
+				it["n"] += put
+				n -= put
+	for i in a.size():
+		if n <= 0:
+			break
+		if a[i] == null:
+			var put := mini(n, mx)
+			a[i] = {"id": id, "n": put, "lv": lv}
+			n -= put
+	return n
+
+
+func add_item(id: String, n: int, lv: int = 0, quiet: bool = false) -> int:
+	var left := add_to(s["inv"], id, n, lv)
+	if left > 0 and not quiet:
+		overflow.emit(id, left, lv)
+	if left < n:
+		_progress_have(id)
+	changed.emit()
+	return left
+
+
+func remove_from(a: Array, id: String, n: int) -> bool:
+	if count(id, a) < n:
+		return false
+	for i in range(a.size() - 1, -1, -1):
+		if n <= 0:
+			break
+		var it = a[i]
+		if it != null and it["id"] == id:
+			var take := mini(n, int(it["n"]))
+			it["n"] -= take
+			n -= take
+			if it["n"] <= 0:
+				a[i] = null
+	return true
+
+
+func remove_item(id: String, n: int) -> bool:
+	var ok := remove_from(s["inv"], id, n)
+	if ok:
+		changed.emit()
+	return ok
+
+
+func can_afford(cost: Dictionary) -> bool:
+	for k in cost:
+		if count(k) < int(cost[k]):
+			return false
+	return true
+
+
+func free_slots() -> int:
+	var n := 0
+	for it in s["inv"]:
+		if it == null:
+			n += 1
+	return n
+
+
+func hot(i: int) -> Variant:
+	return s["inv"][i]
+
+
+func selected() -> Variant:
+	return s["inv"][clampi(int(s["sel"]), 0, HOT - 1)]
+
+
+func swap(a: Array, i: int, b: Array, j: int) -> void:
+	var t = a[i]
+	a[i] = b[j]
+	b[j] = t
+	changed.emit()
+
+
+## Moves a whole stack from one array into another (merging), returns true if all moved.
+func move_stack(src: Array, i: int, dst: Array) -> bool:
+	var it = src[i]
+	if it == null:
+		return false
+	var left := add_to(dst, it["id"], int(it["n"]), int(it["lv"]))
+	if left == 0:
+		src[i] = null
+	else:
+		it["n"] = left
+	changed.emit()
+	return left == 0
+
+
+# ---------------- equipment ----------------
+
+func eq_slot_for(id: String) -> String:
+	var k: String = item(id)["k"]
+	if k == "charm":
+		if s["eq"].get("charm1") == null:
+			return "charm1"
+		if s["eq"].get("charm2") == null:
+			return "charm2"
+		return "charm1"
+	if k in EQ_SLOTS:
+		return k
+	return ""
+
+
+func equip(i: int) -> void:
+	var it = s["inv"][i]
+	if it == null:
+		return
+	var slot := eq_slot_for(it["id"])
+	if slot == "":
+		return
+	var old = s["eq"].get(slot)
+	s["eq"][slot] = it
+	s["inv"][i] = old
+	Sfx.play("equip")
+	changed.emit()
+
+
+func unequip(slot: String) -> void:
+	var it = s["eq"].get(slot)
+	if it == null:
+		return
+	if add_to(s["inv"], it["id"], 1, int(it["lv"])) == 0:
+		s["eq"][slot] = null
+		changed.emit()
+	else:
+		toast.emit("Your bag is full.", Color("ff5470"))
+
+
+func pick_tier() -> int:
+	var p = s["eq"].get("pick")
+	if p == null:
+		return -1
+	return int(item(p["id"]).get("tier", 0))
+
+
+func item_stats(it: Dictionary) -> Dictionary:
+	var base: Dictionary = item(it["id"]).get("stats", {})
+	var m := 1.0 + 0.12 * int(it.get("lv", 0))
+	var out := {}
+	for k in base:
+		if k in ["chain", "pierce", "poison", "burn", "freeze"]:
+			out[k] = base[k]
+		else:
+			out[k] = float(base[k]) * m
+	return out
+
+
+func upgrade_cost(it: Dictionary) -> Dictionary:
+	var t: int = item(it["id"]).get("tier", 0)
+	var lv: int = int(it.get("lv", 0))
+	var n := ceili(3.0 * pow(1.3, lv))
+	if t <= 0:
+		return {"wood": n * 2, "stone": n * 2}
+	var c := {}
+	c[D.METALS[t - 1]["id"] + "_bar"] = n
+	if lv >= 5 and lv % 5 == 4:
+		c[D.GEMS[t - 1]["id"]] = 1 + lv / 10
+	return c
+
+
+func upgrade(slot: String) -> bool:
+	var it = s["eq"].get(slot)
+	if it == null:
+		return false
+	var c := upgrade_cost(it)
+	if not can_afford(c):
+		return false
+	for k in c:
+		remove_from(s["inv"], k, int(c[k]))
+	it["lv"] = int(it["lv"]) + 1
+	stat_add("upgrades")
+	Sfx.play("forge")
+	changed.emit()
+	return true
+
+
+# ---------------- stats ----------------
+
+func stats() -> Dictionary:
+	if not _dirty and not _stats.is_empty():
+		return _stats
+	var f := {"melee": 0.0, "ranged": 0.0, "mine": 0.0, "armor": 0.0, "maxhp": 0.0, "speedp": 0.0, "light": 0.0, "regen": 0.0,
+		"luck": 0.0, "dmgp": 0.0, "minep": 0.0, "mspeed": 0.0, "armorp": 0.0, "crit": 5.0, "critd": 50.0, "allp": 0.0, "xpp": 0.0,
+		"thorns": 0.0, "poison": 0.0, "burn": 0.0, "chain": 0.0, "freeze": 0.0, "pierce": 0.0, "arc": 0.0, "meleep": 0.0,
+		"rangedp": 0.0, "forage": 0.0}
+	for slot in EQ_SLOTS:
+		var it = s["eq"].get(slot)
+		if it == null:
+			continue
+		var st := item_stats(it)
+		for k in st:
+			if slot == "pick" and k == "melee":
+				continue
+			f[k] = float(f.get(k, 0.0)) + st[k]
+	for sk in D.SKILLS:
+		f[sk["stat"]] += float(sk["per"]) * int(s["sk"][sk["id"]]["lv"])
+	for r in D.RELICS:
+		if r[0] in s["relics"]:
+			f[r[2]] += float(r[3])
+	var b: Dictionary = s.get("buff", {})
+	if not b.is_empty() and float(b.get("t", 0.0)) > 0.0:
+		for m in D.MEALS:
+			if m["id"] == b.get("id"):
+				for k in m["buff"]:
+					f[k] += float(m["buff"][k])
+	var all: float = f["allp"]
+	var hl := hearth_level()
+	var out := f.duplicate()
+	out["maxhp"] = (100.0 + f["maxhp"] + hl * 15.0) * (1.0 + all / 100.0)
+	out["armor"] = f["armor"] * (1.0 + (f["armorp"] + all) / 100.0)
+	var pk = s["eq"].get("pick")
+	var pick_melee := 0.0
+	if pk != null:
+		pick_melee = float(item_stats(pk).get("melee", 0.0))
+	var melee := maxf(f["melee"], pick_melee) if f["melee"] > 0.0 else maxf(pick_melee, 3.0)
+	out["melee"] = melee * (1.0 + (f["dmgp"] + f["meleep"] + all) / 100.0)
+	out["ranged"] = f["ranged"] * (1.0 + (f["dmgp"] + f["rangedp"] + all) / 100.0)
+	out["mine"] = maxf(f["mine"], 4.0) * (1.0 + (f["minep"] + all) / 100.0)
+	out["mspeed"] = 1.0 + (f["mspeed"] + all * 0.5) / 100.0
+	out["speed"] = 4.4 * (1.0 + minf(f["speedp"] + all * 0.5, 120.0) / 100.0)
+	out["light"] = 7.5 + f["light"]
+	out["regen"] = f["regen"] + 0.08
+	out["crit"] = minf(f["crit"] + all * 0.3, 90.0)
+	out["critd"] = f["critd"] + all
+	out["luck"] = f["luck"] + all
+	out["pick"] = pick_tier()
+	_stats = out
+	_dirty = false
+	return out
+
+
+func armor_mult(dmg: float) -> float:
+	var a: float = stats()["armor"]
+	return 3.0 * dmg / (a + 3.0 * dmg)
+
+
+# ---------------- skills ----------------
+
+static func xp_need(lv: int) -> float:
+	return 40.0 * pow(1.17, lv)
+
+
+func add_xp(skill: String, amt: float) -> void:
+	var k: Dictionary = s["sk"][skill]
+	k["xp"] = float(k["xp"]) + amt * (1.0 + float(stats()["xpp"]) / 100.0)
+	var up := false
+	while float(k["xp"]) >= xp_need(int(k["lv"])):
+		k["xp"] = float(k["xp"]) - xp_need(int(k["lv"]))
+		k["lv"] = int(k["lv"]) + 1
+		up = true
+	if up:
+		for sk in D.SKILLS:
+			if sk["id"] == skill:
+				toast.emit("%s level %d" % [sk["n"], k["lv"]], Color("ffcc4d"))
+		Sfx.play("level")
+		changed.emit()
+
+
+func skill_lv(skill: String) -> int:
+	return int(s["sk"][skill]["lv"])
+
+
+# ---------------- hearth & bosses ----------------
+
+func hearth_level() -> int:
+	var n := 0
+	for r in D.BIOMES.size() - 1:
+		if int(s["bosses"].get(str(r), 0)) > 0:
+			n += 1
+	return n
+
+
+func boss_kills(idx: int) -> int:
+	if idx >= 100:
+		return int(s["echo"].get(str(idx), 0))
+	return int(s["bosses"].get(str(idx), 0))
+
+
+func queue_story(key: String) -> void:
+	if s["story"].has(key) or key in s["pending"]:
+		return
+	s["pending"].append(key)
+
+
+# ---------------- crafting ----------------
+
+func recipe_ok(r: Dictionary) -> bool:
+	return hearth_level() >= int(r["hl"]) and can_afford(r["cost"])
+
+
+func craft(r: Dictionary, times: int = 1) -> int:
+	var made := 0
+	for i in times:
+		if not recipe_ok(r):
+			break
+		for k in r["cost"]:
+			remove_from(s["inv"], k, int(r["cost"][k]))
+		add_item(r["out"], int(r["n"]))
+		made += 1
+		stat_add("crafted")
+		var out: String = r["out"]
+		if out.ends_with("_bar"):
+			progress("smelt", int(r["n"]))
+			add_xp("mining", 2.0)
+		elif r["st"] == "cookpot":
+			progress("cook", 1)
+			add_xp("foraging", 6.0)
+		else:
+			progress("craft", 1)
+	if made > 0:
+		Sfx.play("craft")
+		changed.emit()
+	return made
+
+
+func max_craft(r: Dictionary) -> int:
+	if hearth_level() < int(r["hl"]):
+		return 0
+	var n := 9999
+	for k in r["cost"]:
+		n = mini(n, count(k) / int(r["cost"][k]))
+	return n
+
+
+# ---------------- loot ----------------
+
+func roll_loot(ring: int, kind: String, rng: RandomNumberGenerator) -> Array:
+	var out := []
+	var B: Dictionary = D.BIOMES[ring]
+	var luck: float = stats()["luck"]
+	if kind == "pot":
+		var r := rng.randf()
+		if r < 0.3:
+			out.append([B["ore"] + "_ore", rng.randi_range(1, 3)])
+		elif r < 0.5:
+			out.append([B["food"], 1])
+		elif r < 0.7:
+			out.append(["torch", rng.randi_range(1, 2)])
+		elif r < 0.85:
+			out.append(["wood", rng.randi_range(2, 4)])
+		else:
+			out.append([B["mat"], 1])
+		if rng.randf() < luck / 100.0:
+			out.append(out[0].duplicate())
+	elif kind == "cache":
+		out.append([B["ore"] + "_bar", rng.randi_range(3, 6)])
+		out.append([B["food"], rng.randi_range(2, 4)])
+		if rng.randf() < 0.45:
+			out.append([B["gem"], 1])
+		if rng.randf() < 0.5:
+			out.append([D.POTIONS[mini(ring / 2, 3)]["id"], rng.randi_range(1, 2)])
+		if rng.randf() < 0.4:
+			out.append(["return_rune", 1])
+		if rng.randf() < 0.35 + luck / 300.0:
+			var rel := random_relic(rng)
+			if rel != "":
+				out.append(["relic:" + rel, 1])
+	return out
+
+
+func random_relic(rng: RandomNumberGenerator) -> String:
+	var left := []
+	for r in D.RELICS:
+		if not r[0] in s["relics"]:
+			left.append(r[0])
+	if left.is_empty():
+		return ""
+	return left[rng.randi() % left.size()]
+
+
+func give_relic(id: String) -> void:
+	if id in s["relics"]:
+		return
+	s["relics"].append(id)
+	for r in D.RELICS:
+		if r[0] == id:
+			toast.emit("Relic found: %s" % r[1], Color("ffcc4d"))
+	Sfx.play("relic")
+	changed.emit()
+
+
+# ---------------- requests (quests) ----------------
+
+const Q_TYPES := {
+	"mine": ["Dig out %d walls", "pickaxe"], "kill": ["Defeat %d creatures", "sword"], "harvest": ["Harvest %d plants", "sprout"],
+	"smelt": ["Smelt %d bars", "flame"], "explore": ["Explore %d new tiles", "compass"], "craft": ["Craft %d items", "hammer"],
+	"cook": ["Cook %d meals", "utensils"], "have": ["Bring %d %s to the hearth", "package"],
+}
+
+
+func make_quest(rng: RandomNumberGenerator) -> Dictionary:
+	var hl := hearth_level()
+	var types := ["mine", "kill", "harvest", "smelt", "explore", "craft", "have"]
+	if hl >= 1:
+		types.append("cook")
+	var t: String = types[rng.randi() % types.size()]
+	var n := 0
+	var target := ""
+	match t:
+		"mine": n = 40 + 25 * hl
+		"kill": n = 15 + 10 * hl
+		"harvest": n = 10 + 5 * hl
+		"smelt": n = 8 + 6 * hl
+		"explore": n = 300 + 200 * hl
+		"craft": n = 4 + hl
+		"cook": n = 2 + hl / 2
+		"have":
+			var ring := mini(hl, D.BIOMES.size() - 1)
+			target = D.BIOMES[ring]["ore"] + "_ore"
+			n = 20 + 10 * hl
+	var tier := mini(hl, D.METALS.size() - 1)
+	var reward := [[D.METALS[tier]["id"] + "_bar", 4 + 2 * hl]]
+	var extra := rng.randf()
+	if extra < 0.3:
+		reward.append([D.GEMS[tier]["id"], 1 + hl / 3])
+	elif extra < 0.6:
+		reward.append([D.POTIONS[mini(hl / 2, 3)]["id"], 2])
+	else:
+		reward.append([D.BIOMES[tier]["food"], 4])
+	if rng.randf() < 0.15:
+		reward.append(["relic", 1])
+	return {"t": t, "n": n, "have": 0, "target": target, "reward": reward, "xp": 30.0 + 20.0 * hl}
+
+
+func ensure_quests() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	while s["quests"].size() < 3:
+		s["quests"].append(make_quest(rng))
+
+
+func quest_text(q: Dictionary) -> String:
+	var t: String = q["t"]
+	if t == "have":
+		return Q_TYPES[t][0] % [int(q["n"]), item(q["target"])["n"]]
+	return Q_TYPES[t][0] % int(q["n"])
+
+
+func progress(t: String, n: float = 1.0) -> void:
+	for q in s["quests"]:
+		if q["t"] == t and float(q["have"]) < float(q["n"]):
+			q["have"] = minf(float(q["have"]) + n, float(q["n"]))
+			if float(q["have"]) >= float(q["n"]):
+				toast.emit("Request ready: " + quest_text(q), Color("4cf0a0"))
+
+
+func _progress_have(_id: String) -> void:
+	for q in s["quests"]:
+		if q["t"] == "have":
+			q["have"] = minf(float(count(q["target"])), float(q["n"]))
+
+
+func quest_ready(q: Dictionary) -> bool:
+	if q["t"] == "have":
+		return count(q["target"]) >= int(q["n"])
+	return float(q["have"]) >= float(q["n"])
+
+
+func claim_quest(i: int) -> bool:
+	var q: Dictionary = s["quests"][i]
+	if not quest_ready(q):
+		return false
+	if q["t"] == "have":
+		remove_from(s["inv"], q["target"], int(q["n"]))
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	for r in q["reward"]:
+		if r[0] == "relic":
+			var rel := random_relic(rng)
+			if rel != "":
+				give_relic(rel)
+		else:
+			add_item(r[0], int(r[1]))
+	var sk: Array = ["mining", "melee", "foraging", "explorer", "vitality"]
+	add_xp(sk[rng.randi() % sk.size()], float(q["xp"]))
+	s["quests"].remove_at(i)
+	s["qdone"] = int(s["qdone"]) + 1
+	ensure_quests()
+	Sfx.play("win")
+	changed.emit()
+	return true
+
+
+func reroll_quest(i: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.randomize()
+	s["quests"][i] = make_quest(rng)
+	changed.emit()

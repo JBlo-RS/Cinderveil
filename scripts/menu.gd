@@ -1,0 +1,1133 @@
+extends CanvasLayer
+## Full-screen menus (pauses the game): bag, crafting, hearth & requests, skills,
+## journal, map, settings. Also dialogue, chests, waystones and boss altars.
+
+const D = preload("res://scripts/data.gd")
+const U = preload("res://scripts/util.gd")
+const ART = preload("res://scripts/art.gd")
+const HUD = preload("res://scripts/hud.gd")
+
+const TABS := [["bag", "Bag", "backpack"], ["craft", "Craft", "hammer"], ["hearth", "Hearth", "flame"], ["skills", "Skills", "trending-up"],
+	["journal", "Journal", "book-open"], ["map", "Map", "map"], ["settings", "Settings", "settings"]]
+
+var play
+var root: Control
+var rail: VBoxContainer
+var body: Control
+var dlg: Control
+var tab := "bag"
+var ctx := {}
+var sel := -1 # selected bag slot, or -100-i for equipment
+var queued := false
+var press_scroll := {}
+var map_tex := {}
+var map_dirty := {}
+var map_off := Vector2.ZERO
+var map_zoom := 4.0
+var map_drag := -1
+var map_last := Vector2.ZERO
+var map_view: Control
+
+
+func _ready() -> void:
+	layer = 10
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.visible = false
+	add_child(root)
+	var dim := ColorRect.new()
+	dim.color = Color(0.01, 0.015, 0.03, 0.82)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.add_child(dim)
+	var m := MarginContainer.new()
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for k in ["left", "right", "top", "bottom"]:
+		m.add_theme_constant_override("margin_" + k, 18)
+	root.add_child(m)
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 14)
+	m.add_child(hb)
+	rail = VBoxContainer.new()
+	rail.add_theme_constant_override("separation", 6)
+	rail.custom_minimum_size = Vector2(118, 0)
+	hb.add_child(rail)
+	var pan := PanelContainer.new()
+	pan.add_theme_stylebox_override("panel", U.glass(26, 16))
+	pan.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	pan.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hb.add_child(pan)
+	body = MarginContainer.new()
+	pan.add_child(body)
+	dlg = Control.new()
+	dlg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dlg.visible = false
+	add_child(dlg)
+	Game.changed.connect(_on_changed)
+
+
+func is_open() -> bool:
+	return root.visible or dlg.visible
+
+
+func _on_changed() -> void:
+	if not root.visible or queued:
+		return
+	queued = true
+	call_deferred("_refresh")
+
+
+func _refresh() -> void:
+	queued = false
+	if root.visible:
+		_build()
+
+
+func _pause(on: bool) -> void:
+	get_tree().paused = on
+	if not on:
+		Game.save_game()
+
+
+func open_tab(t: String, c: Dictionary = {}) -> void:
+	tab = t
+	ctx = c
+	sel = -1
+	root.visible = true
+	_pause(true)
+	Sfx.play("ui")
+	_build()
+
+
+func open_for(kind: String, cell: Vector2i) -> void:
+	match kind:
+		"station":
+			open_tab("craft")
+		"chest":
+			open_tab("bag", {"chest": cell})
+		"hearth":
+			open_tab("hearth", {"at_hearth": true})
+		"waystone":
+			open_tab("travel", {"from": cell})
+
+
+func close() -> void:
+	root.visible = false
+	ctx = {}
+	if not dlg.visible:
+		_pause(false)
+	Sfx.play("ui")
+
+
+# ---------------- helpers ----------------
+
+func _clear(n: Node) -> void:
+	for c in n.get_children():
+		n.remove_child(c)
+		c.queue_free()
+
+
+func _lbl(t: String, size: int = 20, col: Color = U.INK, kind: String = "body", wrap: bool = false) -> Label:
+	var l := Label.new()
+	l.text = t
+	l.add_theme_font_override("font", U.font(kind))
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", col)
+	if wrap:
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		l.custom_minimum_size.x = 80
+	return l
+
+
+func _btn(t: String, cb: Callable, col: Color = U.AC, enabled: bool = true, minw: float = 0.0) -> Button:
+	var b := Button.new()
+	b.text = t
+	b.add_theme_font_override("font", U.font("bold"))
+	b.add_theme_font_size_override("font_size", 20)
+	var dark := col.get_luminance() > 0.5 and col.a > 0.5
+	b.add_theme_color_override("font_color", Color("05070d") if dark else U.INK)
+	b.add_theme_color_override("font_hover_color", Color("05070d") if dark else U.INK)
+	b.add_theme_color_override("font_pressed_color", Color("05070d") if dark else U.INK)
+	b.add_theme_color_override("font_disabled_color", U.DIM)
+	b.add_theme_stylebox_override("normal", U.box(col, Color(1, 1, 1, 0.12), 16, 2, 14))
+	b.add_theme_stylebox_override("hover", U.box(col.lightened(0.08), Color(1, 1, 1, 0.2), 16, 2, 14))
+	b.add_theme_stylebox_override("pressed", U.box(col.darkened(0.15), Color(1, 1, 1, 0.2), 16, 2, 14))
+	b.add_theme_stylebox_override("disabled", U.box(Color(1, 1, 1, 0.05), Color(1, 1, 1, 0.06), 16, 2, 14))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	b.custom_minimum_size = Vector2(minw, 56)
+	b.disabled = not enabled
+	b.button_down.connect(func(): press_scroll[b] = _scroll_pos())
+	b.pressed.connect(func():
+		if absf(_scroll_pos() - float(press_scroll.get(b, 0.0))) > 12.0:
+			return
+		Sfx.play("ui")
+		cb.call())
+	return b
+
+
+func _scroll_pos() -> float:
+	var s := body.find_children("*", "ScrollContainer", true, false)
+	var t := 0.0
+	for x in s:
+		t += x.scroll_vertical + x.scroll_horizontal
+	return t
+
+
+func _card(col: Color = Color(1, 1, 1, 0.04)) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", U.box(col, Color(1, 1, 1, 0.07), 18, 2, 14))
+	return p
+
+
+func _icon(id: String, s: float = 56.0) -> Control:
+	var t: Texture2D = ART.item(id)
+	if t:
+		var tr := TextureRect.new()
+		tr.texture = t
+		tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+		tr.custom_minimum_size = Vector2(s, s)
+		return tr
+	var c := ColorRect.new()
+	c.color = Color(Game.item(id)["c"])
+	c.custom_minimum_size = Vector2(s * 0.6, s * 0.6)
+	var cc := CenterContainer.new()
+	cc.custom_minimum_size = Vector2(s, s)
+	cc.add_child(c)
+	return cc
+
+
+func _glyph(name: String, s: float = 26.0, col: Color = U.INK) -> TextureRect:
+	var tr := TextureRect.new()
+	tr.texture = U.icon(name)
+	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	tr.custom_minimum_size = Vector2(s, s)
+	tr.modulate = col
+	return tr
+
+
+func _scroll(content: Control) -> ScrollContainer:
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	sc.add_child(content)
+	return sc
+
+
+func _let_scroll(n: Node) -> void:
+	for c in n.get_children():
+		if c is Control and not c is ScrollContainer and c.mouse_filter == Control.MOUSE_FILTER_STOP:
+			c.mouse_filter = Control.MOUSE_FILTER_PASS
+		_let_scroll(c)
+
+
+func _cost_row(cost: Dictionary, have_check: bool = true) -> HFlowContainer:
+	var r := HFlowContainer.new()
+	r.add_theme_constant_override("h_separation", 12)
+	for k in cost:
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 4)
+		h.add_child(_icon(k, 30))
+		var have := Game.count(k)
+		var ok := have >= int(cost[k])
+		h.add_child(_lbl("%s/%s" % [U.fmt(have), U.fmt(cost[k])] if have_check else U.fmt(cost[k]), 18, U.GOOD if ok or not have_check else U.BAD, "semi"))
+		r.add_child(h)
+	return r
+
+
+# ---------------- building ----------------
+
+func _build() -> void:
+	_clear(rail)
+	for t in TABS:
+		var on: bool = t[0] == tab
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(118, 78)
+		b.add_theme_stylebox_override("normal", U.box(Color(U.AC, 0.2) if on else Color(1, 1, 1, 0.04), U.AC if on else Color(1, 1, 1, 0.06), 18, 2, 6))
+		b.add_theme_stylebox_override("hover", U.box(Color(U.AC, 0.25) if on else Color(1, 1, 1, 0.07), U.AC if on else Color(1, 1, 1, 0.1), 18, 2, 6))
+		b.add_theme_stylebox_override("pressed", U.box(Color(U.AC, 0.3), U.AC, 18, 2, 6))
+		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+		var v := VBoxContainer.new()
+		v.alignment = BoxContainer.ALIGNMENT_CENTER
+		v.set_anchors_preset(Control.PRESET_FULL_RECT)
+		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var gl := _glyph(t[2], 28, U.AC if on else U.INK)
+		gl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(gl)
+		var l := _lbl(t[1], 16, U.INK if on else U.MUT, "semi")
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		v.add_child(l)
+		b.add_child(v)
+		var tid: String = t[0]
+		b.pressed.connect(func():
+			Sfx.play("ui")
+			tab = tid
+			if tid != "bag" and tid != "craft":
+				ctx = {}
+			sel = -1
+			_build())
+		rail.add_child(b)
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	rail.add_child(sp)
+	var x := _btn("Close", close, Color(1, 1, 1, 0.1))
+	x.custom_minimum_size = Vector2(118, 64)
+	rail.add_child(x)
+	_clear(body)
+	var c: Control
+	match tab:
+		"bag":
+			c = _bag()
+		"craft":
+			c = _craft()
+		"hearth":
+			c = _hearth()
+		"skills":
+			c = _skills()
+		"journal":
+			c = _journal()
+		"map":
+			c = _map()
+		"settings":
+			c = _settings()
+		"travel":
+			c = _travel()
+		_:
+			c = _lbl("?")
+	body.add_child(c)
+	for s in c.find_children("*", "ScrollContainer", true, false):
+		_let_scroll(s)
+
+
+func _title(t: String, sub: String = "") -> VBoxContainer:
+	var v := VBoxContainer.new()
+	v.add_child(_lbl(t, 26, U.INK, "display"))
+	if sub != "":
+		v.add_child(_lbl(sub, 18, U.MUT, "body", true))
+	return v
+
+
+# ---------------- bag ----------------
+
+func _slot(it, selected: bool, cb: Callable, size: float = 80.0, hot: bool = false) -> Button:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(size, size)
+	var bg := Color(1, 1, 1, 0.05) if not hot else Color(U.AC, 0.08)
+	b.add_theme_stylebox_override("normal", U.box(bg, U.AC if selected else Color(1, 1, 1, 0.08), 14, 3 if selected else 2, 4))
+	b.add_theme_stylebox_override("hover", U.box(bg.lightened(0.05), U.AC if selected else Color(1, 1, 1, 0.15), 14, 3 if selected else 2, 4))
+	b.add_theme_stylebox_override("pressed", U.box(Color(U.AC, 0.2), U.AC, 14, 3, 4))
+	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	if it != null:
+		var ic := _icon(it["id"], size - 14)
+		ic.position = Vector2(7, 5)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(ic)
+		if int(it["n"]) > 1:
+			var l := _lbl(U.fmt(it["n"]), 17, U.INK, "bold")
+			l.add_theme_constant_override("outline_size", 5)
+			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
+			l.position = Vector2(6, size - 26)
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(l)
+		if int(it.get("lv", 0)) > 0:
+			var l2 := _lbl("+%d" % int(it["lv"]), 15, U.GOLD, "bold")
+			l2.position = Vector2(size - 30, 2)
+			l2.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(l2)
+	b.button_down.connect(func(): press_scroll[b] = _scroll_pos())
+	b.pressed.connect(func():
+		if absf(_scroll_pos() - float(press_scroll.get(b, 0.0))) > 12.0:
+			return
+		Sfx.play("ui")
+		cb.call())
+	return b
+
+
+func _bag() -> Control:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 18)
+	var inv: Array = Game.s["inv"]
+	var chest_cell = ctx.get("chest")
+	var left := VBoxContainer.new()
+	left.add_theme_constant_override("separation", 8)
+	left.add_child(_lbl("Bag  ·  first row is your hotbar", 18, U.MUT, "semi"))
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("v_separation", 6)
+	for i in Game.INV:
+		var idx := i
+		grid.add_child(_slot(inv[i], sel == i, func(): _bag_tap(idx), 80.0, i < Game.HOT))
+	left.add_child(_scroll(grid))
+	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	left.custom_minimum_size.x = 6 * 86
+	hb.add_child(left)
+	if chest_cell != null:
+		var m: Dictionary = Game.world.meta.get(chest_cell, {})
+		if not m.has("inv"):
+			var a := []
+			a.resize(Game.CHEST)
+			m["inv"] = a
+			Game.world.meta[chest_cell] = m
+		var cinv: Array = m["inv"]
+		var right := VBoxContainer.new()
+		right.add_theme_constant_override("separation", 8)
+		var top := HBoxContainer.new()
+		top.add_child(_lbl("Chest  ·  tap a stack to move it", 18, U.MUT, "semi"))
+		right.add_child(top)
+		var cg := GridContainer.new()
+		cg.columns = 5
+		cg.add_theme_constant_override("h_separation", 6)
+		cg.add_theme_constant_override("v_separation", 6)
+		for i in cinv.size():
+			var idx := i
+			cg.add_child(_slot(cinv[i], false, func():
+				Game.move_stack(cinv, idx, Game.s["inv"])), 80.0)
+		right.add_child(_scroll(cg))
+		right.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		var acts := HBoxContainer.new()
+		acts.add_theme_constant_override("separation", 8)
+		acts.add_child(_btn("Store materials", func():
+			for i in range(Game.HOT, Game.INV):
+				var it = inv[i]
+				if it != null and Game.item(it["id"])["k"] in ["mat", "food"]:
+					Game.move_stack(inv, i, cinv)))
+		acts.add_child(_btn("Take all", func():
+			for i in cinv.size():
+				if cinv[i] != null:
+					Game.move_stack(cinv, i, inv), Color(1, 1, 1, 0.12)))
+		right.add_child(acts)
+		hb.add_child(right)
+		return hb
+	# equipment column
+	var eqv := VBoxContainer.new()
+	eqv.add_theme_constant_override("separation", 6)
+	eqv.add_child(_lbl("Gear", 18, U.MUT, "semi"))
+	var eg := GridContainer.new()
+	eg.columns = 3
+	eg.add_theme_constant_override("h_separation", 6)
+	eg.add_theme_constant_override("v_separation", 6)
+	var names := {"pick": "Pick", "sword": "Melee", "ranged": "Ranged", "helm": "Head", "chest": "Body", "boots": "Feet", "lantern": "Lantern", "charm1": "Charm", "charm2": "Charm"}
+	for k in Game.EQ_SLOTS.size():
+		var slot: String = Game.EQ_SLOTS[k]
+		var v := VBoxContainer.new()
+		v.add_theme_constant_override("separation", 0)
+		var ki := k
+		v.add_child(_slot(Game.s["eq"].get(slot), sel == -100 - ki, func(): _eq_tap(ki), 76.0))
+		var l := _lbl(names[slot], 14, U.DIM, "semi")
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		v.add_child(l)
+		eg.add_child(v)
+	eqv.add_child(eg)
+	hb.add_child(eqv)
+	# detail
+	var det := VBoxContainer.new()
+	det.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	det.add_theme_constant_override("separation", 10)
+	var it = null
+	if sel >= 0:
+		it = inv[sel]
+	elif sel <= -100:
+		it = Game.s["eq"].get(Game.EQ_SLOTS[-100 - sel])
+	if it == null:
+		det.add_child(_title("Your gear", "Tap an item to see it. Tap a hotbar item twice in the game to use it."))
+		det.add_child(_stat_block())
+	else:
+		det.add_child(_item_detail(it))
+	hb.add_child(_scroll(det))
+	return hb
+
+
+func _stat_block() -> Control:
+	var st := Game.stats()
+	var g := GridContainer.new()
+	g.columns = 2
+	g.add_theme_constant_override("h_separation", 18)
+	var rows := [["Health", U.fmt(st["maxhp"])], ["Armour", U.fmt(st["armor"])], ["Melee", U.fmt(st["melee"])],
+		["Ranged", U.fmt(st["ranged"]) if float(st["ranged"]) > 0.0 else "-"], ["Mining power", U.fmt(st["mine"])],
+		["Pickaxe tier", str(st["pick"])], ["Crit", "%d%%" % int(st["crit"])], ["Move speed", "%.1f" % float(st["speed"])],
+		["Light", "%.1f" % float(st["light"])], ["Loot bonus", "%d%%" % int(st["luck"])]]
+	for r in rows:
+		g.add_child(_lbl(r[0], 18, U.MUT))
+		g.add_child(_lbl(r[1], 18, U.INK, "semi"))
+	return g
+
+
+func _item_detail(it: Dictionary) -> Control:
+	var I: Dictionary = Game.item(it["id"])
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 12)
+	top.add_child(_icon(it["id"], 72))
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var nm: String = I["n"] + ("  +%d" % int(it["lv"]) if int(it.get("lv", 0)) > 0 else "")
+	tv.add_child(_lbl(nm, 24, Color(I["c"]).lightened(0.35), "bold", true))
+	var kinds := {"mat": "Material", "food": "Food", "potion": "Tonic", "place": "Buildable", "pick": "Pickaxe", "sword": "Melee weapon",
+		"ranged": "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "boots": "Foot armour", "lantern": "Lantern", "charm": "Charm",
+		"rune": "Rune", "bomb": "Throwable"}
+	var sub: String = kinds.get(I["k"], "")
+	if I.has("tier"):
+		sub += "  ·  tier %d" % int(I["tier"])
+	tv.add_child(_lbl(sub, 17, U.MUT))
+	top.add_child(tv)
+	v.add_child(top)
+	if I.get("d", "") != "":
+		v.add_child(_lbl(I["d"], 18, U.INK, "body", true))
+	if I.has("stats"):
+		var st := Game.item_stats(it)
+		for k in st:
+			var val: float = st[k]
+			var txt := ""
+			if k in ["chain", "pierce"]:
+				txt = "%s %d" % [D.STAT_NAMES.get(k, k), int(val)]
+			elif k in ["poison", "burn", "freeze"]:
+				txt = D.STAT_NAMES.get(k, k)
+			elif k in D.PCT_STATS:
+				txt = "+%s%% %s" % [U.fmt(val), D.STAT_NAMES.get(k, k)]
+			elif k == "regen":
+				txt = "+%.1f%% health per second" % val
+			else:
+				txt = "+%s %s" % [U.fmt(val), D.STAT_NAMES.get(k, k)]
+			v.add_child(_lbl(txt, 19, U.GOOD, "semi"))
+	if I.has("heal"):
+		v.add_child(_lbl("Heals %d%% of your health" % int(float(I["heal"]) * 100.0), 19, U.GOOD, "semi"))
+	var acts := HFlowContainer.new()
+	acts.add_theme_constant_override("h_separation", 8)
+	acts.add_theme_constant_override("v_separation", 8)
+	if sel >= 0:
+		var i := sel
+		if Game.eq_slot_for(it["id"]) != "":
+			acts.add_child(_btn("Equip", func():
+				Game.equip(i)
+				sel = -1))
+		if I["k"] in ["food", "potion", "rune", "bomb", "place"] and i >= Game.HOT:
+			acts.add_child(_btn("Move to hotbar", func(): _to_hotbar(i), Color(1, 1, 1, 0.12)))
+		if I["k"] in ["food", "potion"]:
+			acts.add_child(_btn("Use", func():
+				var old := int(Game.s["sel"])
+				var inv: Array = Game.s["inv"]
+				if i >= Game.HOT:
+					Game.swap(inv, i, inv, old)
+					play.use_item()
+					Game.swap(inv, i, inv, old)
+				else:
+					Game.s["sel"] = i
+					play.use_item()
+					Game.s["sel"] = old, Color(1, 1, 1, 0.12)))
+		acts.add_child(_btn("Drop", func():
+			var it2 = Game.s["inv"][i]
+			if it2 != null:
+				Game.s["inv"][i] = null
+				play._spawn_drop(play.pp + play.face * D.TS * 1.4, it2["id"], int(it2["n"]), int(it2["lv"]))
+				sel = -1
+				Game.changed.emit(), Color("ff5470", 0.5)))
+	else:
+		var slot: String = Game.EQ_SLOTS[-100 - sel]
+		acts.add_child(_btn("Unequip", func():
+			Game.unequip(slot)
+			sel = -1, Color(1, 1, 1, 0.12)))
+	v.add_child(acts)
+	return v
+
+
+func _to_hotbar(i: int) -> void:
+	var inv: Array = Game.s["inv"]
+	for h in Game.HOT:
+		if inv[h] == null:
+			Game.swap(inv, i, inv, h)
+			sel = h
+			return
+	Game.swap(inv, i, inv, Game.HOT - 1)
+	sel = Game.HOT - 1
+
+
+func _bag_tap(i: int) -> void:
+	var inv: Array = Game.s["inv"]
+	if sel >= 0 and sel != i and inv[sel] != null:
+		# second tap on another slot: swap (or merge)
+		var a = inv[sel]
+		var b = inv[i]
+		if b != null and a["id"] == b["id"] and int(Game.item(a["id"])["stack"]) > 1:
+			var mx: int = Game.item(a["id"])["stack"]
+			var put := mini(int(a["n"]), mx - int(b["n"]))
+			b["n"] += put
+			a["n"] -= put
+			if a["n"] <= 0:
+				inv[sel] = null
+			Game.changed.emit()
+		else:
+			Game.swap(inv, sel, inv, i)
+		sel = -1
+		return
+	sel = -1 if sel == i else i
+	_build()
+
+
+func _eq_tap(k: int) -> void:
+	sel = -1 if sel == -100 - k else -100 - k
+	_build()
+
+
+# ---------------- crafting ----------------
+
+func near_stations() -> Dictionary:
+	var out := {"": true}
+	var c: Vector2i = play.tile_of(play.pp)
+	for y in range(-7, 8):
+		for x in range(-7, 8):
+			var B: Dictionary = D.BLOCKS[Game.world.block(c.x + x, c.y + y)]
+			if B["kind"] == "station":
+				out[B["id"]] = true
+	return out
+
+
+func _craft() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	var near := near_stations()
+	var names := []
+	for k in near:
+		names.append(D.STATION_NAMES[k])
+	v.add_child(_title("Crafting", "Nearby: " + ", ".join(names) + ". Build stations to unlock more recipes."))
+	var groups := ["", "workbench", "furnace", "anvil", "arcane", "cookpot", "alchemy"]
+	var hl := Game.hearth_level()
+	for gname in groups:
+		if not near.has(gname):
+			continue
+		v.add_child(_lbl(D.STATION_NAMES[gname], 22, U.GOLD, "display"))
+		var flow := HFlowContainer.new()
+		flow.add_theme_constant_override("h_separation", 10)
+		flow.add_theme_constant_override("v_separation", 10)
+		for r in D.RECIPES:
+			if r["st"] != gname:
+				continue
+			# hide gear far beyond reach to keep the list readable
+			var I: Dictionary = Game.item(r["out"])
+			if I.has("tier") and int(I["tier"]) > hl + 2 and I["k"] != "mat":
+				continue
+			flow.add_child(_recipe_card(r))
+		v.add_child(flow)
+		if gname in ["anvil", "arcane"]:
+			v.add_child(_upgrades())
+	return _scroll(v)
+
+
+func _recipe_card(r: Dictionary) -> Control:
+	var I: Dictionary = Game.item(r["out"])
+	var ok := Game.recipe_ok(r)
+	var locked := Game.hearth_level() < int(r["hl"])
+	var card := _card(Color(U.AC, 0.07) if ok else Color(1, 1, 1, 0.035))
+	card.custom_minimum_size = Vector2(430, 0)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 10)
+	h.add_child(_icon(r["out"], 60))
+	var mid := VBoxContainer.new()
+	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var nm: String = I["n"] + (" x%d" % int(r["n"]) if int(r["n"]) > 1 else "")
+	mid.add_child(_lbl(nm, 19, U.INK, "semi", true))
+	if locked:
+		mid.add_child(_lbl("Needs %d ember shards" % int(r["hl"]), 16, U.BAD, "body", true))
+	else:
+		mid.add_child(_cost_row(r["cost"]))
+	h.add_child(mid)
+	var bv := VBoxContainer.new()
+	bv.add_child(_btn("Make", func(): Game.craft(r, 1), U.AC, ok, 92))
+	var mx := Game.max_craft(r)
+	if int(I["stack"]) > 1 and mx > 1:
+		var n := mini(mx, 10)
+		bv.add_child(_btn("x%d" % n, func(): Game.craft(r, n), Color(1, 1, 1, 0.12), true, 92))
+	h.add_child(bv)
+	card.add_child(h)
+	return card
+
+
+func _upgrades() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	v.add_child(_lbl("Upgrade equipped gear  ·  +12% stats per level, no limit", 18, U.MUT, "semi"))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 10)
+	flow.add_theme_constant_override("v_separation", 10)
+	for slot in Game.EQ_SLOTS:
+		var it = Game.s["eq"].get(slot)
+		if it == null:
+			continue
+		var cost := Game.upgrade_cost(it)
+		var card := _card()
+		card.custom_minimum_size = Vector2(430, 0)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 10)
+		h.add_child(_icon(it["id"], 56))
+		var mid := VBoxContainer.new()
+		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mid.add_child(_lbl("%s  +%d → +%d" % [Game.item(it["id"])["n"], int(it["lv"]), int(it["lv"]) + 1], 18, U.INK, "semi", true))
+		mid.add_child(_cost_row(cost))
+		h.add_child(mid)
+		var sl: String = slot
+		h.add_child(_btn("Upgrade", func(): Game.upgrade(sl), U.GOLD, Game.can_afford(cost), 110))
+		card.add_child(h)
+		flow.add_child(card)
+	v.add_child(flow)
+	return v
+
+
+# ---------------- hearth & requests ----------------
+
+func _hearth() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	var hl := Game.hearth_level()
+	v.add_child(_title("The Hearth", "Ember shards recovered: %d of 7" % hl))
+	var shards := HBoxContainer.new()
+	shards.add_theme_constant_override("separation", 10)
+	for r in 7:
+		var have := Game.boss_kills(r) > 0
+		var c := _card(Color(1, 0.6, 0.3, 0.18) if have else Color(1, 1, 1, 0.03))
+		var vv := VBoxContainer.new()
+		vv.add_child(_glyph("flame", 34, Color("ffb04a") if have else U.DIM))
+		var bname: String = D.BOSSES[D.BIOMES[r]["boss"]]["n"].replace("The ", "")
+		var l := _lbl(bname if have else "?", 14, U.INK if have else U.DIM, "semi")
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		l.custom_minimum_size.x = 96
+		vv.add_child(l)
+		c.add_child(vv)
+		shards.add_child(c)
+	v.add_child(shards)
+	var goal := ""
+	if hl < 7:
+		var B: Dictionary = D.BIOMES[hl]
+		goal = "Next: defeat %s in %s. The red arrow on your minimap points to its altar." % [D.BOSSES[B["boss"]]["n"], B["n"]]
+	else:
+		goal = "The sun-ember is whole. Explore the Beyond and wake echo altars for greater rewards."
+	v.add_child(_lbl(goal, 19, U.INK, "body", true))
+	if ctx.get("at_hearth", false):
+		v.add_child(_btn("Rest by the fire (full heal)", func():
+			play.hp = Game.stats()["maxhp"]
+			play.hud.toast("You feel rested.", U.GOOD), U.GOLD))
+	v.add_child(_lbl("Wick's requests", 22, U.GOLD, "display"))
+	for i in Game.s["quests"].size():
+		var q: Dictionary = Game.s["quests"][i]
+		var card := _card()
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		h.add_child(_glyph(Game.Q_TYPES[q["t"]][1], 36, U.AC))
+		var mid := VBoxContainer.new()
+		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mid.add_child(_lbl(Game.quest_text(q), 20, U.INK, "semi", true))
+		var have := float(Game.count(q["target"])) if q["t"] == "have" else float(q["have"])
+		var bar := ProgressBar.new()
+		bar.max_value = float(q["n"])
+		bar.value = minf(have, float(q["n"]))
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(200, 12)
+		bar.add_theme_stylebox_override("background", U.box(Color(1, 1, 1, 0.08), Color(0, 0, 0, 0), 6, 0, 0))
+		bar.add_theme_stylebox_override("fill", U.box(U.AC, Color(0, 0, 0, 0), 6, 0, 0))
+		mid.add_child(bar)
+		var rw := HFlowContainer.new()
+		rw.add_theme_constant_override("h_separation", 10)
+		rw.add_child(_lbl("%s / %s   Reward:" % [U.fmt(minf(have, float(q["n"]))), U.fmt(q["n"])], 17, U.MUT))
+		for r in q["reward"]:
+			var hh := HBoxContainer.new()
+			if r[0] == "relic":
+				hh.add_child(_glyph("gem", 24, U.GOLD))
+				hh.add_child(_lbl("Relic", 17, U.GOLD, "semi"))
+			else:
+				hh.add_child(_icon(r[0], 28))
+				hh.add_child(_lbl("x%d" % int(r[1]), 17, U.INK, "semi"))
+			rw.add_child(hh)
+		mid.add_child(rw)
+		h.add_child(mid)
+		var qi: int = i
+		var ready := Game.quest_ready(q)
+		var bv := VBoxContainer.new()
+		bv.add_child(_btn("Claim", func(): Game.claim_quest(qi), U.GOOD, ready, 110))
+		bv.add_child(_btn("Swap", func(): Game.reroll_quest(qi), Color(1, 1, 1, 0.1), true, 110))
+		h.add_child(bv)
+		card.add_child(h)
+		v.add_child(card)
+	v.add_child(_lbl("Requests completed: %d" % int(Game.s["qdone"]), 17, U.MUT))
+	return _scroll(v)
+
+
+# ---------------- skills ----------------
+
+func _skills() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.add_child(_title("Skills", "Skills grow as you use them and never stop growing."))
+	var flow := HFlowContainer.new()
+	flow.add_theme_constant_override("h_separation", 10)
+	flow.add_theme_constant_override("v_separation", 10)
+	for sk in D.SKILLS:
+		var k: Dictionary = Game.s["sk"][sk["id"]]
+		var card := _card()
+		card.custom_minimum_size = Vector2(440, 0)
+		var h := HBoxContainer.new()
+		h.add_theme_constant_override("separation", 12)
+		h.add_child(_glyph(sk["i"], 40, U.AC))
+		var mid := VBoxContainer.new()
+		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		mid.add_child(_lbl("%s  ·  level %d" % [sk["n"], int(k["lv"])], 20, U.INK, "semi"))
+		mid.add_child(_lbl(sk["d"], 16, U.MUT, "body", true))
+		var bar := ProgressBar.new()
+		bar.max_value = Game.xp_need(int(k["lv"]))
+		bar.value = float(k["xp"])
+		bar.show_percentage = false
+		bar.custom_minimum_size = Vector2(200, 10)
+		bar.add_theme_stylebox_override("background", U.box(Color(1, 1, 1, 0.08), Color(0, 0, 0, 0), 5, 0, 0))
+		bar.add_theme_stylebox_override("fill", U.box(U.GOLD, Color(0, 0, 0, 0), 5, 0, 0))
+		mid.add_child(bar)
+		h.add_child(mid)
+		card.add_child(h)
+		flow.add_child(card)
+	v.add_child(flow)
+	v.add_child(_lbl("Your stats", 22, U.GOLD, "display"))
+	v.add_child(_stat_block())
+	return _scroll(v)
+
+
+# ---------------- journal ----------------
+
+func _journal() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.add_child(_title("Journal"))
+	v.add_child(_lbl("Bosses", 22, U.GOLD, "display"))
+	var bf := HFlowContainer.new()
+	bf.add_theme_constant_override("h_separation", 10)
+	bf.add_theme_constant_override("v_separation", 10)
+	for r in D.BIOMES.size() - 1:
+		var bd: Dictionary = D.BOSSES[D.BIOMES[r]["boss"]]
+		var k := Game.boss_kills(r)
+		var c := _card(Color(1, 1, 1, 0.05) if k > 0 else Color(1, 1, 1, 0.02))
+		c.custom_minimum_size = Vector2(300, 0)
+		var vv := VBoxContainer.new()
+		vv.add_child(_lbl(bd["n"] if k > 0 else "???", 19, Color(bd["c"]).lightened(0.3) if k > 0 else U.DIM, "semi"))
+		vv.add_child(_lbl("%s  ·  defeated %d times" % [D.BIOMES[r]["n"], k] if k > 0 else D.BIOMES[r]["n"], 15, U.MUT, "body", true))
+		c.add_child(vv)
+		bf.add_child(c)
+	v.add_child(bf)
+	var echo := 0
+	for k in Game.s["echo"]:
+		echo += int(Game.s["echo"][k])
+	if echo > 0:
+		v.add_child(_lbl("Echo bosses defeated: %d" % echo, 18, U.INK))
+	v.add_child(_lbl("Relics  ·  %d of %d" % [Game.s["relics"].size(), D.RELICS.size()], 22, U.GOLD, "display"))
+	v.add_child(_lbl("Found in treasure caches, bosses and Wick's requests. Each one is a permanent bonus.", 16, U.MUT, "body", true))
+	var rf := HFlowContainer.new()
+	rf.add_theme_constant_override("h_separation", 8)
+	rf.add_theme_constant_override("v_separation", 8)
+	for r in D.RELICS:
+		var have: bool = r[0] in Game.s["relics"]
+		var c := _card(Color(1, 0.8, 0.3, 0.1) if have else Color(1, 1, 1, 0.02))
+		c.custom_minimum_size = Vector2(220, 0)
+		var vv := VBoxContainer.new()
+		vv.add_child(_lbl(r[1] if have else "Unknown relic", 16, U.GOLD if have else U.DIM, "semi", true))
+		if have:
+			var val: float = r[3]
+			var txt := "+%s%% %s" % [U.fmt(val), D.STAT_NAMES.get(r[2], r[2])] if r[2] in D.PCT_STATS else "+%s %s" % [U.fmt(val), D.STAT_NAMES.get(r[2], r[2])]
+			vv.add_child(_lbl(txt, 14, U.GOOD, "body", true))
+		c.add_child(vv)
+		rf.add_child(c)
+	v.add_child(rf)
+	v.add_child(_lbl("Story", 22, U.GOLD, "display"))
+	var sf := HFlowContainer.new()
+	sf.add_theme_constant_override("h_separation", 8)
+	sf.add_theme_constant_override("v_separation", 8)
+	for k in D.STORY:
+		if Game.s["story"].has(k):
+			var key: String = k
+			var title: String = "Awakening" if k == "intro" else ("Shard %d" % (int(k.substr(5)) + 1) if k.begins_with("boss_") else k.capitalize())
+			sf.add_child(_btn(title, func(): dialogue(D.STORY[key][0], D.STORY[key][1]), Color(1, 1, 1, 0.1)))
+	v.add_child(sf)
+	v.add_child(_lbl("Records", 22, U.GOLD, "display"))
+	var g := GridContainer.new()
+	g.columns = 4
+	g.add_theme_constant_override("h_separation", 22)
+	var recs := [["Walls mined", Game.st("mined")], ["Creatures defeated", Game.st("kills")], ["Plants harvested", Game.st("harvested")],
+		["Items crafted", Game.st("crafted")], ["Tiles explored", Game.st("explored")], ["Caches opened", Game.st("caches")],
+		["Gear upgrades", Game.st("upgrades")], ["Time played", U.fmt_time(float(Game.s["time"]))]]
+	for r in recs:
+		g.add_child(_lbl(r[0], 17, U.MUT))
+		g.add_child(_lbl(r[1] if r[1] is String else U.fmt(r[1]), 17, U.INK, "semi"))
+	v.add_child(g)
+	return _scroll(v)
+
+
+# ---------------- map ----------------
+
+func _map() -> Control:
+	var v := VBoxContainer.new()
+	var top := HBoxContainer.new()
+	top.add_child(_title("Map"))
+	var sp := Control.new()
+	sp.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(sp)
+	top.add_child(_btn("−", func():
+		map_zoom = maxf(1.0, map_zoom / 1.5)
+		map_view.queue_redraw(), Color(1, 1, 1, 0.1), true, 60))
+	top.add_child(_btn("+", func():
+		map_zoom = minf(12.0, map_zoom * 1.5)
+		map_view.queue_redraw(), Color(1, 1, 1, 0.1), true, 60))
+	top.add_child(_btn("Center", func():
+		map_off = Vector2.ZERO
+		map_view.queue_redraw(), Color(1, 1, 1, 0.1)))
+	v.add_child(top)
+	map_view = Control.new()
+	map_view.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	map_view.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_view.clip_contents = true
+	map_view.draw.connect(_draw_map)
+	map_view.gui_input.connect(_map_input)
+	v.add_child(map_view)
+	return v
+
+
+func _map_input(e: InputEvent) -> void:
+	if e is InputEventScreenTouch:
+		map_drag = e.index if e.pressed else -1
+		map_last = e.position
+	elif e is InputEventScreenDrag and e.index == map_drag:
+		map_off += (e.position - map_last) / map_zoom
+		map_last = e.position
+		map_view.queue_redraw()
+	elif e is InputEventMouseButton and e.pressed:
+		if e.button_index == MOUSE_BUTTON_WHEEL_UP:
+			map_zoom = minf(12.0, map_zoom * 1.2)
+			map_view.queue_redraw()
+		elif e.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			map_zoom = maxf(1.0, map_zoom / 1.2)
+			map_view.queue_redraw()
+
+
+func _chunk_tex(cc: Vector2i) -> Texture2D:
+	var w = Game.world
+	if map_tex.has(cc) and not w.seen_dirty.has(cc):
+		return map_tex[cc]
+	w.seen_dirty.erase(cc)
+	var img := Image.create(16, 16, false, Image.FORMAT_RGBA8)
+	var s: PackedByteArray = w.seen[cc]
+	for j in 16:
+		for i in 16:
+			if s[j * 16 + i] == 0:
+				continue
+			img.set_pixel(i, j, HUD.map_color(w, cc.x * 16 + i, cc.y * 16 + j))
+	var t := ImageTexture.create_from_image(img)
+	map_tex[cc] = t
+	return t
+
+
+func _draw_map() -> void:
+	var w = Game.world
+	var sz := map_view.size
+	map_view.draw_rect(Rect2(Vector2.ZERO, sz), Color(0, 0, 0, 0.35))
+	var me := Vector2(play.tile_of(play.pp))
+	var center := sz * 0.5
+	var z := map_zoom
+	var origin := center - (me - map_off) * z
+	var view := Rect2(-origin / z, sz / z)
+	var built := 0
+	for cc in w.seen:
+		var r := Rect2(Vector2(cc) * 16.0, Vector2(16, 16))
+		if not r.intersects(view):
+			continue
+		if built > 120 and not map_tex.has(cc):
+			continue
+		if not map_tex.has(cc) or w.seen_dirty.has(cc):
+			built += 1
+		var t := _chunk_tex(cc)
+		map_view.draw_texture_rect(t, Rect2(origin + Vector2(cc) * 16.0 * z, Vector2(16, 16) * z), false)
+	if built > 120:
+		map_view.queue_redraw()
+	# rings
+	for r in D.BIOMES.size() - 1:
+		map_view.draw_arc(origin, float(D.BIOMES[r]["r"]) * z, 0, TAU, 128, Color(1, 1, 1, 0.08), 1.5, true)
+	var f := U.font("semi")
+	# markers
+	map_view.draw_circle(origin + Vector2(0.5, 0.5) * z, maxf(5.0, z), Color("ffb04a"))
+	for a in w.arenas:
+		var c: Vector2i = a["c"]
+		if not w.was_seen(c.x, c.y) and not (a["idx"] < 100 and a["idx"] <= Game.hearth_level()):
+			continue
+		var p := origin + (Vector2(c) + Vector2(0.5, 0.5)) * z
+		var done := Game.boss_kills(a["idx"]) > 0
+		map_view.draw_circle(p, maxf(6.0, z * 1.2), Color("ff5a6a") if not done else Color("8d97b5"))
+	for cell in w.meta:
+		if w.meta[cell].has("way"):
+			map_view.draw_circle(origin + (Vector2(cell) + Vector2(0.5, 0.5)) * z, maxf(5.0, z), Color("8ae0ff"))
+	map_view.draw_circle(origin + (me + Vector2(0.5, 0.5)) * z, maxf(6.0, z * 1.1), U.AC)
+	map_view.draw_arc(origin + (me + Vector2(0.5, 0.5)) * z, maxf(10.0, z * 2.0), 0, TAU, 24, U.AC, 2.0, true)
+	map_view.draw_string(f, Vector2(14, sz.y - 14), "Drag to look around. Orange: hearth · Red: boss altars · Blue: waystones", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, U.MUT)
+
+
+# ---------------- travel ----------------
+
+func _travel() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	v.add_child(_title("Waystones", "Step through to any waystone you've built, or home to the hearth."))
+	v.add_child(_btn("The Hearth", func():
+		close()
+		play.teleport(Vector2(0.5, 2.5) * D.TS), U.GOLD))
+	var from = ctx.get("from")
+	for cell in Game.world.meta:
+		var m: Dictionary = Game.world.meta[cell]
+		if not m.has("way") or cell == from:
+			continue
+		var c: Vector2i = cell
+		var dist := int(Vector2(c).length())
+		v.add_child(_btn("%s  ·  %d m from the hearth" % [m["way"], dist], func():
+			close()
+			play.teleport((Vector2(c) + Vector2(0.5, 1.6)) * D.TS), Color(1, 1, 1, 0.1)))
+	return _scroll(v)
+
+
+# ---------------- settings ----------------
+
+func _settings() -> Control:
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	v.add_child(_title("Settings"))
+	for k in [["sfx", "Sound effects"], ["music", "Music"], ["vib", "Vibration"], ["shake", "Screen shake"]]:
+		var key: String = k[0]
+		var on := Game.setting(key)
+		var h := HBoxContainer.new()
+		var l := _lbl(k[1], 22)
+		l.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		h.add_child(l)
+		h.add_child(_btn("On" if on else "Off", func():
+			Game.s["settings"][key] = not Game.setting(key)
+			_build(), U.AC if on else Color(1, 1, 1, 0.1), true, 110))
+		v.add_child(h)
+	v.add_child(_lbl("How to play", 22, U.GOLD, "display"))
+	v.add_child(_lbl("Drag on the left half of the screen to move. Hold the big button to fight creatures in reach, or mine the wall you're facing. The hand button uses your selected hotbar item: place it, eat it, or drink it. The footprints button dodges. When you're next to a station, chest or the hearth, a gold button appears to open it.", 18, U.INK, "body", true))
+	for t in D.TIPS:
+		v.add_child(_lbl("•  " + t, 17, U.MUT, "body", true))
+	v.add_child(_lbl("Danger zone", 22, U.BAD, "display"))
+	var conf := {"n": 0}
+	var nb := _btn("Start a new world", func():
+		conf["n"] += 1
+		if conf["n"] == 1:
+			conf["b"].text = "Tap again to erase this world"
+		else:
+			Game.reset()
+			get_tree().paused = false
+			get_tree().reload_current_scene(), Color("ff5470", 0.5))
+	conf["b"] = nb
+	v.add_child(nb)
+	v.add_child(_lbl("Cinderveil 1.0", 15, U.DIM))
+	return _scroll(v)
+
+
+# ---------------- dialogue & popups ----------------
+
+func dialogue(who: String, text: String) -> void:
+	_clear(dlg)
+	dlg.visible = true
+	_pause(true)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dlg.add_child(dim)
+	var m := MarginContainer.new()
+	m.set_anchors_preset(Control.PRESET_FULL_RECT)
+	m.add_theme_constant_override("margin_left", 120)
+	m.add_theme_constant_override("margin_right", 120)
+	m.add_theme_constant_override("margin_top", 60)
+	m.add_theme_constant_override("margin_bottom", 40)
+	dlg.add_child(m)
+	var cc := CenterContainer.new()
+	m.add_child(cc)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", U.glass(28, 26, 0.95, Color(1, 0.7, 0.4, 0.35)))
+	p.custom_minimum_size = Vector2(minf(900, dlg.size.x - 240), 0)
+	cc.add_child(p)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 22)
+	p.add_child(h)
+	var face := TextureRect.new()
+	face.texture = ART.tex("res://art/obj/wick.png")
+	if face.texture == null:
+		face.texture = U.icon("flame")
+		face.modulate = Color("ffb04a")
+	face.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	face.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	face.custom_minimum_size = Vector2(130, 130)
+	face.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	h.add_child(face)
+	var v := VBoxContainer.new()
+	v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_theme_constant_override("separation", 12)
+	v.add_child(_lbl(who, 26, Color("ffb04a"), "display"))
+	var sc := ScrollContainer.new()
+	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	sc.custom_minimum_size = Vector2(0, minf(360, dlg.size.y - 280))
+	var l := _lbl(text, 21, U.INK, "body", true)
+	sc.add_child(l)
+	v.add_child(sc)
+	var ok := _btn("Continue", func():
+		dlg.visible = false
+		if not root.visible:
+			_pause(false)
+		if play:
+			play._check_story(), U.GOLD)
+	ok.size_flags_horizontal = Control.SIZE_SHRINK_END
+	ok.custom_minimum_size.x = 200
+	v.add_child(ok)
+	h.add_child(v)
+
+
+func altar(a: Dictionary) -> void:
+	var idx: int = a["idx"]
+	var kills := Game.boss_kills(idx)
+	var bid: String = D.BIOMES[idx]["boss"] if idx < 100 else ""
+	var title := ""
+	var text := ""
+	if idx < 100:
+		var bd: Dictionary = D.BOSSES[bid]
+		title = bd["n"]
+		if kills == 0:
+			text = "%s sleeps here.\n\n\"%s\"\n\nWake it? Step out of the ring to give up the fight." % [bd["n"], bd["t"]]
+		else:
+			text = "%s has been beaten %d times. Its echo can be woken again, stronger, for more loot." % [bd["n"], kills]
+	else:
+		title = "Echo Altar"
+		text = "An echo of an old foe waits here. Echoes grow stronger every time you beat them, and drop better loot."
+	_clear(dlg)
+	dlg.visible = true
+	_pause(true)
+	var dim := ColorRect.new()
+	dim.color = Color(0, 0, 0, 0.55)
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dlg.add_child(dim)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dlg.add_child(cc)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", U.glass(28, 26, 0.95, Color(1, 0.35, 0.4, 0.4)))
+	p.custom_minimum_size = Vector2(640, 0)
+	cc.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 14)
+	p.add_child(v)
+	v.add_child(_lbl(title, 30, Color("ff6a7a"), "display"))
+	v.add_child(_lbl(text, 20, U.INK, "body", true))
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 12)
+	h.alignment = BoxContainer.ALIGNMENT_END
+	h.add_child(_btn("Not yet", func():
+		dlg.visible = false
+		_pause(false), Color(1, 1, 1, 0.1), true, 160))
+	h.add_child(_btn("Wake it", func():
+		dlg.visible = false
+		_pause(false)
+		play.wake_boss(a), Color("ff5a6a"), true, 180))
+	v.add_child(h)

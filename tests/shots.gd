@@ -1,0 +1,104 @@
+extends Node
+## Windowed screenshot tour: title, hearth, deeper rings, menus, a boss.
+## godot --path . res://tests/shots.tscn  -> build/shot_*.png
+
+const PLAY = preload("res://scripts/play.gd")
+const MAIN = preload("res://scripts/main.gd")
+
+var play
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func snap(name: String) -> void:
+	await frames(3)
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://build"))
+	img.save_png("res://build/shot_%s.png" % name)
+	print("shot ", name)
+
+
+func go(cell: Vector2) -> void:
+	var c0 := Vector2i(cell)
+	play.world.block(c0.x, c0.y)
+	var best := c0
+	var found := false
+	for r in 40:
+		for dy in range(-r, r + 1):
+			for dx in range(-r, r + 1):
+				if found or maxi(absi(dx), absi(dy)) != r:
+					continue
+				var c := c0 + Vector2i(dx, dy)
+				if play.world.open_for_mobs(c.x, c.y) and play.world.open_for_mobs(c.x, c.y + 1) and play.world.open_for_mobs(c.x + 1, c.y):
+					best = c
+					found = true
+	cell = Vector2(best)
+	play.pp = cell * play.TS + Vector2(play.TS, play.TS) * 0.5
+	play.mobs.clear()
+	play._update_chunks(true)
+	play._update_light(true)
+	play.cam.position = play.pp
+	play.cam.reset_smoothing()
+
+
+func _ready() -> void:
+	get_window().size = Vector2i(1280, 720)
+	Game.no_save = true
+	Game.new_game(4242)
+	var m := MAIN.new()
+	add_child(m)
+	await frames(30)
+	await snap("title")
+	m.queue_free()
+	await frames(2)
+	Game.s["pending"] = []
+	play = PLAY.new()
+	add_child(play)
+	await frames(20)
+	await snap("hearth")
+	# give some kit so the HUD has things in it
+	for id in ["copper_pick" if Game.D.ITEMS.has("copper_pick") else "pick_1", "sword_1", "ranged_1", "helm_1", "lantern_1"]:
+		if Game.D.ITEMS.has(id):
+			Game.add_item(id, 1)
+	for id in ["torch", "workbench", "glowcap", "bomb", "copper_bar", "wood", "stone"]:
+		if Game.D.ITEMS.has(id):
+			Game.add_item(id, 12)
+	var spots := {"moss": Vector2(105, 8), "ashen": Vector2(0, 190), "glass": Vector2(-285, 0), "rime": Vector2(0, -505), "veil": Vector2(450, 450)}
+	for k in spots:
+		go(spots[k])
+		await frames(4)
+		for i in 5:
+			var at: Vector2 = play._free_spot_near(play.pp, 2.0, 4.5)
+			if at == Vector2.ZERO:
+				continue
+			var ring: float = play.ring_power(play.tile_of(at))
+			var B: Dictionary = Game.D.BIOMES[mini(int(ring), Game.D.BIOMES.size() - 1)]
+			play.mobs.append(play.make_mob(B["enemies"][i % 3], at, ring))
+		print(k, " spawned ", play.mobs.size())
+		play.iframe = 99.0
+		for i in 12:
+			play._process(0.03)
+		var info := []
+		for mb in play.mobs:
+			info.append([mb.id, snappedf((mb.p - play.pp).length() / play.TS, 0.1), mb.hidden])
+		print(k, " mobs ", info)
+		await snap(k)
+	var A: Dictionary = play.world.arenas[2]
+	go(Vector2(A["c"]) + Vector2(0, 4))
+	play.wake_boss(A)
+	for i in 50:
+		play._process(0.03)
+	await snap("boss")
+	go(Vector2(0, 3))
+	await frames(5)
+	for t in ["bag", "craft", "hearth", "skills", "journal", "map"]:
+		play.menu.open_tab(t)
+		await frames(6)
+		await snap("menu_" + t)
+	play.menu.close()
+	print("SHOTS DONE")
+	get_tree().quit()
