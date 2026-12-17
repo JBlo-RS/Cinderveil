@@ -104,6 +104,29 @@ const G := {
 	"★": "..#..|..#..|#####|.###.|.#.#.|#...#|.....",
 }
 
+## Hand-drawn bold shapes for letters whose strokes sit one pixel apart: the automatic
+## thickening below would fill those gaps and turn them into solid blocks.
+const GB := {
+	"M": "##...##|###.###|##.#.##|##.#.##|##...##|##...##|##...##",
+	"W": "##...##|##...##|##...##|##.#.##|##.#.##|###.###|##...##",
+	"V": "##..##|##..##|##..##|##..##|##..##|.####.|..##..",
+	"N": "##..##|###.##|###.##|##.###|##.###|##..##|##..##",
+	"K": "##..##|##..##|##.##.|####..|##.##.|##..##|##..##",
+	"R": "#####.|##..##|##..##|#####.|##.##.|##..##|##..##",
+	"X": "##..##|##..##|.####.|..##..|.####.|##..##|##..##",
+	"Y": "##..##|##..##|.####.|..##..|..##..|..##..|..##..",
+	"Q": ".####.|##..##|##..##|##..##|##..##|##.##.|.##.##",
+	"m": "........|........|#######.|##.##.##|##.##.##|##.##.##|##.##.##",
+	"w": "........|........|##....##|##....##|##.##.##|##.##.##|.##..##.",
+	"v": ".....|.....|##.##|##.##|##.##|##.##|.###.",
+	"x": ".....|.....|##.##|##.##|.###.|##.##|##.##",
+	"k": "##...|##...|##.##|####.|###..|####.|##.##",
+	"r": ".....|.....|##.##|####.|##...|##...|##...",
+	"0": ".###.|##.##|##.##|##.##|##.##|##.##|.###.",
+	"%": "##...##|##..##.|...##..|..##...|.##....|##..##.|#...##.",
+	"#": ".##.##.|.##.##.|#######|.##.##.|#######|.##.##.|.##.##.",
+}
+
 const ALIAS := {"–": "-", "—": "-", "’": "'", "‘": "'", "“": "\"", "”": "\"", "•": "·", "…": "."}
 
 
@@ -117,7 +140,7 @@ static func make(bold: bool) -> FontFile:
 	var sz := Vector2i(FIXED, 0)
 	var keys := G.keys()
 	# atlas: one cell per glyph
-	var cell := Vector2i(8, ASC + DESC + 1)
+	var cell := Vector2i(10, ASC + DESC + 1)
 	var cols := 16
 	var rows := int(ceil((keys.size() + ALIAS.size() + 2) / float(cols)))
 	var atlas := Image.create(cols * cell.x, rows * cell.y, false, Image.FORMAT_RGBA8)
@@ -125,15 +148,17 @@ static func make(bold: bool) -> FontFile:
 	var places := {}
 	var i := 0
 	for k: String in keys:
-		var rows_s: PackedStringArray = (G[k] as String).split("|")
-		var w := rows_s[0].length() + (1 if bold else 0)
+		var own := bold and GB.has(k)
+		var rows_s: PackedStringArray = ((GB[k] if own else G[k]) as String).split("|")
+		var w := rows_s[0].length() + (1 if bold and not own else 0)
 		var at := Vector2i((i % cols) * cell.x, (i / cols) * cell.y)
 		for y in rows_s.size():
 			var r := rows_s[y]
 			for x in r.length():
 				if r[x] == "#":
 					atlas.set_pixel(at.x + x, at.y + y, Color.WHITE)
-					if bold:
+					# thicken to the right, but never close a one-pixel gap
+					if bold and not own and (x + 2 >= r.length() or r[x + 2] != "#"):
 						atlas.set_pixel(at.x + x + 1, at.y + y, Color.WHITE)
 		places[k] = [at, w, rows_s.size()]
 		i += 1

@@ -515,7 +515,7 @@ func _aim() -> void:
 			var c := me + Vector2i(x, y)
 			var B: Dictionary = D.BLOCKS[world.block(c.x, c.y)]
 			var k: String = B["kind"]
-			if not k in ["station", "chest", "hearth", "waystone", "altar", "planter"]:
+			if not k in ["station", "chest", "cache", "hearth", "waystone", "altar", "planter"]:
 				continue
 			if k == "planter":
 				var m: Dictionary = world.meta.get(c, {})
@@ -732,11 +732,36 @@ func _break(c: Vector2i, B: Dictionary) -> void:
 			for d in Game.roll_loot(ring, "pot", rng):
 				_loot_drop(center, d)
 		"cache":
-			Sfx.play("relic")
-			for d in Game.roll_loot(ring, "cache", rng):
-				_loot_drop(center, d)
-			Game.stat_add("caches")
-			hud.toast("Treasure cache opened!", U.GOLD)
+			# never opened: the treasure spills out. Opened: what's left fell out above.
+			if not m.has("inv"):
+				Sfx.play("relic")
+				for d in Game.roll_loot(ring, "cache", rng):
+					_loot_drop(center, d)
+				Game.stat_add("caches")
+				hud.toast("Treasure chest broken open!", U.GOLD)
+			_spawn_drop(center, "chest", 1)
+
+
+## First time a treasure chest is opened its loot is rolled into it, so it can be
+## looted like any chest (relics are given straight away).
+func open_cache(c: Vector2i) -> void:
+	var m: Dictionary = world.meta.get(c, {})
+	if m.has("inv"):
+		return
+	var inv := []
+	inv.resize(Game.CHEST)
+	var n := 0
+	for d in Game.roll_loot(world.ring_at(c.x, c.y), "cache", rng):
+		var id: String = d[0]
+		if id.begins_with("relic:"):
+			Game.give_relic(id.substr(6))
+			continue
+		inv[n] = {"id": id, "n": int(d[1]), "lv": 0}
+		n += 1
+	m["inv"] = inv
+	world.meta[c] = m
+	Sfx.play("relic")
+	Game.stat_add("caches")
 
 
 func _loot_drop(at: Vector2, d: Array) -> void:

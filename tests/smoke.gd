@@ -106,6 +106,49 @@ func _ready() -> void:
 	play.menu.open_tab("bag", {"chest": Vector2i(3, 3)})
 	await frames(2)
 	play.menu.close()
+	# stations only show their own recipes
+	play.menu.open_tab("craft", {"station": "furnace"})
+	await frames(2)
+	var ftxt := _texts(play.menu.body)
+	check("Copper Bar" in ftxt and not "Copper Sword" in ftxt, "furnace shows only furnace recipes")
+	play.menu.open_tab("craft")
+	await frames(2)
+	var htxt := _texts(play.menu.body)
+	check("Workbench" in htxt and not "Copper Bar" in htxt, "craft tab shows hand recipes only")
+	# every item has an info card
+	var bad := 0
+	for id in D.ITEMS:
+		var rr = _recipe(id)
+		play.menu.item_popup(id, null, rr if not rr.is_empty() else null)
+		if play.menu.dlg.get_child_count() == 0 or _texts(play.menu.dlg).length() < 10:
+			bad += 1
+	check(bad == 0, "info card for every item (%d bad)" % bad)
+	play.menu.dlg.visible = false
+	play.menu.close()
+	await frames(2)
+	# treasure chests open like chests, and break into loot plus a chest
+	var cc := Vector2i(6, -4)
+	Game.world.set_block(cc.x, cc.y, D.bid("cache"))
+	Game.world.meta.erase(cc)
+	play.menu.open_for("cache", cc)
+	await frames(2)
+	var cinv: Array = Game.world.meta.get(cc, {}).get("inv", [])
+	var filled := 0
+	for x in cinv:
+		if x != null:
+			filled += 1
+	check(filled >= 2, "treasure chest opens with loot inside")
+	play.menu.close()
+	play.drops.clear()
+	play._break(cc, D.BLOCKS[D.bid("cache")])
+	var got_chest := false
+	var dn := 0
+	for dd in play.drops:
+		dn += 1
+		if dd.id == "chest":
+			got_chest = true
+	check(got_chest and dn == filled + 1, "breaking it drops the contents and the chest")
+	play.drops.clear()
 	await frames(2)
 	check(not get_tree().paused, "unpaused after closing menu")
 	# food + potion
@@ -293,6 +336,13 @@ func _ready() -> void:
 	Game.no_save = true
 	print("SMOKE DONE, failures: ", fails)
 	get_tree().quit()
+
+
+func _texts(n: Node) -> String:
+	var out := ""
+	for l in n.find_children("*", "Label", true, false):
+		out += (l as Label).text + "\n"
+	return out
 
 
 func _recipe(out: String) -> Dictionary:

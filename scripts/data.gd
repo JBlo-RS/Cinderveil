@@ -432,7 +432,7 @@ static func _build_items() -> void:
 	_item("blast_charge", {"n": "Blast Charge", "k": "bomb", "c": "e03a2a", "blast": 2.8, "mult": 7.0, "d": "A big blast with a wide reach."})
 	_item("fire_flask", {"n": "Fire Flask", "k": "bomb", "c": "ff9a2a", "blast": 1.6, "mult": 2.5, "fire": true, "d": "Bursts into flames that keep burning."})
 	for p in POTIONS:
-		_item(p["id"], {"n": p["n"], "k": "potion", "c": p["c"], "heal": p["heal"], "d": "Restores %d%% health instantly." % int(p["heal"] * 100.0)})
+		_item(p["id"], {"n": p["n"], "k": "potion", "c": p["c"], "heal": p["heal"], "d": "A quick healing drink for when a fight goes badly."})
 	_item("return_rune", {"n": "Return Rune", "k": "rune", "c": "ffb04a", "d": "Carries you home to the hearth."})
 	_item("bomb", {"n": "Cinder Bomb", "k": "bomb", "c": "ff5a2a", "d": "Blasts walls and creatures around where it lands."})
 	# placeables
@@ -443,10 +443,10 @@ static func _build_items() -> void:
 		"cookpot": ["Cookpot", "c08860", "Cooks meals that grant long buffs."],
 		"alchemy": ["Alchemy Table", "a8e060", "Brews strong tonics."],
 		"arcane": ["Arcane Forge", "a678ff", "Forges the strongest gear and charms."],
-		"chest": ["Chest", "c09060", "Stores 30 stacks of items."],
-		"planter": ["Planter", "7a5a3a", "Plant food here to grow more."],
+		"chest": ["Chest", "c09060", "Stores 30 stacks of items. Break it to pick it up again; anything inside falls out."],
+		"planter": ["Planter", "7a5a3a", "Stand next to it with a plantable food (like a Glowcap) selected and tap Tend. It grows a fresh crop every 4 minutes."],
 		"lamp": ["Lamp Post", "ffd080", "A bright, steady light."],
-		"waystone": ["Waystone", "8ae0ff", "Teleport between waystones."],
+		"waystone": ["Waystone", "8ae0ff", "Build two or more. Stand next to one and tap Travel to teleport to any other waystone you've built."],
 		"door": ["Door", "a0704a", "Lets you through, keeps creatures out."],
 		"wall_wood": ["Wood Wall", "a0704a", "A simple wall."],
 		"wall_brick": ["Stone Wall", "8a8078", "A sturdy wall."],
@@ -529,7 +529,7 @@ static func _build_tiles() -> void:
 	_block("roots", {"solid": false, "kind": "plant", "hp": 1.0, "drop": "wood", "dn": 2, "map": "8a6040"})
 	_block("fiberweed", {"solid": false, "kind": "plant", "hp": 1.0, "drop": "fiber", "dn": 2, "map": "a0b060"})
 	_block("pot", {"kind": "breakable", "hp": 1.0, "map": "a08060"})
-	_block("cache", {"kind": "cache", "hp": 1.0, "map": "ffcc4d", "light": 0.3, "lc": "ffcc4d"})
+	_block("cache", {"kind": "cache", "hp": 30.0, "map": "ffcc4d", "light": 0.3, "lc": "ffcc4d"})
 	_block("hearth", {"kind": "hearth", "hp": 0.0, "tier": 99, "map": "ffb04a", "light": 1.0, "lc": "ffb060"})
 	for r in BIOMES.size():
 		_block("altar_%d" % r, {"kind": "altar", "hp": 0.0, "tier": 99, "map": "ff3a5a", "light": 0.6, "lc": "ff5a6a", "ring": r})

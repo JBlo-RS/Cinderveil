@@ -2,6 +2,7 @@ extends Node
 ## Windowed screenshot tour: title, hearth, deeper rings, menus, a boss.
 ## godot --path . res://tests/shots.tscn  -> build/shot_*.png
 
+const D = preload("res://scripts/data.gd")
 const PLAY = preload("res://scripts/play.gd")
 const MAIN = preload("res://scripts/main.gd")
 
@@ -142,6 +143,29 @@ func _ready() -> void:
 		play.menu.open_tab(t)
 		await frames(6)
 		await snap("menu_" + t)
+	Game.add_item("sword_1", 1)
+	for ii in Game.INV:
+		var x = Game.s["inv"][ii]
+		if x != null and x["id"] == "sword_1":
+			Game.equip(ii)
+			break
+	Game.add_item("copper_bar", 30)
+	Game.add_item("iron_bar", 12)
+	play.menu.open_tab("craft", {"station": "anvil"})
+	await frames(6)
+	await snap("menu_anvil")
+	for r in D.RECIPES:
+		if r["out"] == "sword_2":
+			play.menu.item_popup("sword_2", null, r)
+	await frames(6)
+	await snap("popup_sword")
+	play.menu.item_popup("tonic_1")
+	await frames(6)
+	await snap("popup_tonic")
+	play.menu.dlg.visible = false
 	play.menu.close()
+	get_window().size = Vector2i(1280, 720)
+	await frames(8)
+	await snap("hud_wide")
 	print("SHOTS DONE")
 	get_tree().quit()

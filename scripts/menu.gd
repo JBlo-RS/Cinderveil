@@ -29,6 +29,12 @@ var map_zoom := 4.0
 var map_drag := -1
 var map_last := Vector2.ZERO
 var map_view: Control
+var drag_sc: ScrollContainer # scroll list under the finger
+var drag_from := Vector2.ZERO
+var drag_on := false
+var drag_vel := 0.0
+var fling_sc: ScrollContainer
+var dragged := false # the last touch scrolled a list, so it is not a tap
 
 
 func _ready() -> void:
@@ -81,8 +87,73 @@ func _on_changed() -> void:
 
 func _refresh() -> void:
 	queued = false
-	if root.visible:
-		_build()
+	if not root.visible:
+		return
+	var keep := []
+	for s in body.find_children("*", "ScrollContainer", true, false):
+		keep.append([s.scroll_vertical, s.scroll_horizontal])
+	_build()
+	if keep.is_empty():
+		return
+	# the new lists need a layout pass before they can scroll back
+	await get_tree().process_frame
+	await get_tree().process_frame
+	var now := body.find_children("*", "ScrollContainer", true, false)
+	if now.size() == keep.size():
+		for i in now.size():
+			now[i].scroll_vertical = keep[i][0]
+			now[i].scroll_horizontal = keep[i][1]
+
+
+## Touch scrolling that works even when the finger starts on a button: Godot's own
+## drag scrolling is turned off (see _scroll) and done here instead.
+func _input(e: InputEvent) -> void:
+	if not is_open():
+		return
+	if e is InputEventScreenTouch:
+		if e.pressed:
+			fling_sc = null
+			drag_sc = _scroll_at(e.position)
+			drag_from = e.position
+			drag_on = false
+			dragged = false
+			drag_vel = 0.0
+			if drag_sc != null:
+				drag_sc.scroll_deadzone = 100000
+		elif drag_sc != null:
+			if drag_on:
+				fling_sc = drag_sc
+			drag_sc = null
+	elif e is InputEventScreenDrag and drag_sc != null and is_instance_valid(drag_sc):
+		if not drag_on and (e.position - drag_from).length() > 14.0:
+			drag_on = true
+			dragged = true
+		if drag_on:
+			if drag_sc.vertical_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+				drag_sc.scroll_vertical -= int(e.relative.y)
+				drag_vel = lerpf(drag_vel, e.relative.y, 0.5)
+			if drag_sc.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED:
+				drag_sc.scroll_horizontal -= int(e.relative.x)
+
+
+func _process(_dt: float) -> void:
+	# a little glide after letting go
+	if fling_sc == null:
+		return
+	if not is_instance_valid(fling_sc) or absf(drag_vel) < 0.6:
+		fling_sc = null
+		return
+	fling_sc.scroll_vertical -= int(drag_vel)
+	drag_vel *= 0.9
+
+
+func _scroll_at(p: Vector2) -> ScrollContainer:
+	var holder: Control = dlg if dlg.visible else root
+	var best: ScrollContainer = null
+	for s: ScrollContainer in holder.find_children("*", "ScrollContainer", true, false):
+		if s.is_visible_in_tree() and s.get_global_rect().has_point(p):
+			best = s # later ones are nested deeper
+	return best
 
 
 func _pause(on: bool) -> void:
@@ -106,9 +177,12 @@ func open_tab(t: String, c: Dictionary = {}) -> void:
 func open_for(kind: String, cell: Vector2i) -> void:
 	match kind:
 		"station":
-			open_tab("craft")
+			open_tab("craft", {"station": D.BLOCKS[Game.world.block(cell.x, cell.y)]["id"]})
 		"chest":
 			open_tab("bag", {"chest": cell})
+		"cache":
+			play.open_cache(cell)
+			open_tab("bag", {"chest": cell, "cache": true})
 		"hearth":
 			open_tab("hearth", {"at_hearth": true})
 		"waystone":
@@ -163,7 +237,7 @@ func _btn(t: String, cb: Callable, col: Color = U.AC, enabled: bool = true, minw
 	b.disabled = not enabled
 	b.button_down.connect(func(): press_scroll[b] = _scroll_pos())
 	b.pressed.connect(func():
-		if absf(_scroll_pos() - float(press_scroll.get(b, 0.0))) > 12.0:
+		if dragged or absf(_scroll_pos() - float(press_scroll.get(b, 0.0))) > 12.0:
 			return
 		Sfx.play("ui")
 		cb.call())
@@ -226,6 +300,7 @@ func _glyph(name: String, s: float = 26.0, col: Color = U.INK) -> TextureRect:
 
 func _scroll(content: Control) -> ScrollContainer:
 	var sc := ScrollContainer.new()
+	sc.scroll_deadzone = 100000 # touch dragging is handled in _input
 	sc.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 	sc.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sc.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -376,7 +451,7 @@ func _slot(it, selected: bool, cb: Callable, size: float = 80.0, hot: bool = fal
 			b.add_child(l2)
 	b.button_down.connect(func(): press_scroll[b] = _scroll_pos())
 	b.pressed.connect(func():
-		if absf(_scroll_pos() - float(press_scroll.get(b, 0.0))) > 12.0:
+		if dragged or absf(_scroll_pos() - float(press_scroll.get(b, 0.0))) > 12.0:
 			return
 		Sfx.play("ui")
 		cb.call())
@@ -413,7 +488,7 @@ func _bag() -> Control:
 		var right := VBoxContainer.new()
 		right.add_theme_constant_override("separation", 8)
 		var top := HBoxContainer.new()
-		top.add_child(_lbl("Chest  ·  tap a stack to move it", 18, U.MUT, "semi"))
+		top.add_child(_lbl(("Treasure" if ctx.get("cache", false) else "Chest") + "  ·  tap a stack to take it", 18, U.MUT, "semi"))
 		right.add_child(top)
 		var cg := GridContainer.new()
 		cg.columns = 5
@@ -537,33 +612,14 @@ func _item_detail(it: Dictionary) -> Control:
 	tv.add_child(_lbl(nm, 24, Color(I["c"]).lightened(0.35), "bold", true))
 	var kinds := {"mat": "Material", "food": "Food", "potion": "Tonic", "place": "Buildable", "pick": "Pickaxe", "sword": "Melee weapon",
 		"ranged": "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "boots": "Foot armour", "lantern": "Lantern", "charm": "Charm",
-		"rune": "Rune", "bomb": "Throwable"}
+		"rune": "Rune", "bomb": "Throwable", "rod": "Fishing rod", "tome": "Summoning tome"}
 	var sub: String = kinds.get(I["k"], "")
 	if I.has("tier"):
 		sub += "  ·  tier %d" % int(I["tier"])
 	tv.add_child(_lbl(sub, 17, U.MUT))
 	top.add_child(tv)
 	v.add_child(top)
-	if I.get("d", "") != "":
-		v.add_child(_lbl(I["d"], 18, U.INK, "body", true))
-	if I.has("stats"):
-		var st := Game.item_stats(it)
-		for k in st:
-			var val: float = st[k]
-			var txt := ""
-			if k in ["chain", "pierce"]:
-				txt = "%s %d" % [D.STAT_NAMES.get(k, k), int(val)]
-			elif k in ["poison", "burn", "freeze"]:
-				txt = D.STAT_NAMES.get(k, k)
-			elif k in D.PCT_STATS:
-				txt = "+%s%% %s" % [U.fmt(val), D.STAT_NAMES.get(k, k)]
-			elif k == "regen":
-				txt = "+%.1f%% health per second" % val
-			else:
-				txt = "+%s %s" % [U.fmt(val), D.STAT_NAMES.get(k, k)]
-			v.add_child(_lbl(txt, 19, U.GOOD, "semi"))
-	if I.has("heal"):
-		v.add_child(_lbl("Heals %d%% of your health" % int(float(I["heal"]) * 100.0), 19, U.GOOD, "semi"))
+	v.add_child(_info(it, sel >= 0, true))
 	var acts := HFlowContainer.new()
 	acts.add_theme_constant_override("h_separation", 8)
 	acts.add_theme_constant_override("v_separation", 8)
@@ -601,6 +657,190 @@ func _item_detail(it: Dictionary) -> Control:
 			sel = -1, Color(1, 1, 1, 0.12)))
 	v.add_child(acts)
 	return v
+
+
+## Everything worth knowing about an item: what it does, its numbers, and how it
+## compares with what you have equipped.
+func _info(it: Dictionary, compare: bool = true, made_at: bool = true) -> VBoxContainer:
+	var id: String = it["id"]
+	var I: Dictionary = Game.item(id)
+	var k: String = I["k"]
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	if I.get("d", "") != "":
+		v.add_child(_lbl(I["d"], 18, U.INK, "body", true))
+	var st := Game.stats()
+	if I.has("stats"):
+		var mine := Game.item_stats(it)
+		var other := {}
+		var other_n := ""
+		var slot := "" if k == "charm" else Game.eq_slot_for(id)
+		if compare and slot != "" and Game.s["eq"].get(slot) != null:
+			var e: Dictionary = Game.s["eq"][slot]
+			other = Game.item_stats(e)
+			other_n = Game.item(e["id"])["n"] + (" +%d" % int(e["lv"]) if int(e.get("lv", 0)) > 0 else "")
+		if other_n != "":
+			v.add_child(_lbl("Compared with your %s:" % other_n, 16, U.MUT, "body", true))
+		var keys: Array = mine.keys()
+		for kk in other:
+			if not kk in keys:
+				keys.append(kk)
+		for kk in keys:
+			var val: float = mine.get(kk, 0.0)
+			var row := HBoxContainer.new()
+			row.add_theme_constant_override("separation", 10)
+			var nm: String = D.STAT_NAMES.get(kk, kk)
+			var txt := ""
+			if kk in ["chain", "pierce"]:
+				txt = "%s %d" % [nm, int(val)]
+			elif kk in ["poison", "burn", "freeze"]:
+				txt = nm if val > 0.0 else "No " + nm.to_lower()
+			elif kk in D.PCT_STATS:
+				txt = "+%s%% %s" % [U.fmt(val), nm]
+			elif kk == "regen":
+				txt = "+%.1f%% health per second" % val
+			else:
+				txt = "+%s %s" % [U.fmt(val), nm]
+			row.add_child(_lbl(txt, 19, U.GOOD if val > 0.0 else U.MUT, "semi"))
+			if other_n != "" and not kk in ["poison", "burn", "freeze"]:
+				var diff: float = val - float(other.get(kk, 0.0))
+				if absf(diff) >= 0.05:
+					var pct: bool = kk in D.PCT_STATS
+					row.add_child(_lbl("(%s%s%s)" % ["+" if diff > 0.0 else "-", U.fmt(absf(diff)), "%" if pct else ""], 17, U.GOOD if diff > 0.0 else U.BAD, "semi"))
+				else:
+					row.add_child(_lbl("(same)", 17, U.MUT))
+			v.add_child(row)
+	match k:
+		"food":
+			v.add_child(_lbl("Heals %d%% of your health" % int(float(I["heal"]) * 100.0), 19, U.GOOD, "semi"))
+			v.add_child(_lbl("Fills %d hunger" % int(Game.food_value(id)), 19, U.GOOD, "semi"))
+			if I.has("buff"):
+				v.add_child(_lbl("Its bonus lasts %d minutes. Eating another meal replaces it." % int(10.0 * (1.0 + float(st.get("t_buffdur", 0.0)) / 100.0)), 17, U.MUT, "body", true))
+		"potion":
+			v.add_child(_lbl("Heals %d%% of your health at once" % int(float(I["heal"]) * 100.0), 19, U.GOOD, "semi"))
+			v.add_child(_lbl("You can drink a tonic every 10 seconds. Put it on your hotbar and tap the hand button.", 17, U.MUT, "body", true))
+		"tome":
+			var dmg := float(I["minion"]) * (1.0 + float(st["minionp"]) / 100.0)
+			v.add_child(_lbl("Familiar hits for about %s damage" % U.fmt(dmg), 19, U.GOOD, "semi"))
+			v.add_child(_lbl("Costs 40 mana. Each familiar stays for a minute, and up to 3 can fight at once. Put it on your hotbar and tap the hand button.", 17, U.MUT, "body", true))
+		"bomb":
+			var bd := 12.0 * pow(1.9, maxi(Game.pick_tier(), 1)) * float(I.get("mult", 4.0)) * (1.0 + float(st["explp"]) / 100.0)
+			v.add_child(_lbl("Blast deals about %s damage" % U.fmt(bd), 19, U.GOOD, "semi"))
+			v.add_child(_lbl("Damage grows with your pickaxe tier. Blasts also break walls. Throw it from the hotbar with the hand button.", 17, U.MUT, "body", true))
+		"rod":
+			v.add_child(_lbl("Face water and tap the hand button to cast. When you get a bite, tap it again, then tap whenever the marker is in the gold zone.", 17, U.MUT, "body", true))
+		"rune":
+			v.add_child(_lbl("Used up when you read it.", 17, U.MUT, "body", true))
+		"mat":
+			var uses := []
+			for r in D.RECIPES:
+				if r["cost"].has(id):
+					var on: String = Game.item(r["out"])["n"]
+					if not on in uses:
+						uses.append(on)
+			if not uses.is_empty():
+				var more := uses.size() - 5
+				var txt := "Used to make: " + ", ".join(uses.slice(0, 5))
+				if more > 0:
+					txt += " and %d more" % more
+				v.add_child(_lbl(txt + ".", 17, U.MUT, "body", true))
+	if I.get("magic", false):
+		v.add_child(_lbl("Goes in your ranged slot. Each spell costs 8 mana; with no mana left you swing your sword instead.", 17, U.MUT, "body", true))
+	if made_at:
+		for r in D.RECIPES:
+			if r["out"] == id:
+				v.add_child(_lbl("Made at: " + ("anywhere (by hand)" if r["st"] == "" else D.STATION_NAMES[r["st"]]), 17, U.MUT))
+				break
+	return v
+
+
+## Makes a panel act like a button: a tap (not a scroll) calls cb.
+func _tap_to_open(c: Control, cb: Callable) -> void:
+	c.mouse_filter = Control.MOUSE_FILTER_PASS
+	c.gui_input.connect(func(ev: InputEvent):
+		if ev is InputEventMouseButton and ev.button_index == MOUSE_BUTTON_LEFT:
+			if ev.pressed:
+				c.set_meta("down", _scroll_pos())
+			elif c.has_meta("down") and not dragged and absf(_scroll_pos() - float(c.get_meta("down"))) < 12.0:
+				c.remove_meta("down")
+				Sfx.play("ui")
+				cb.call())
+
+
+## Pop-up card describing an item. With a recipe it also shows the cost and Make buttons.
+func item_popup(id: String, it = null, r = null) -> void:
+	if it == null:
+		it = {"id": id, "n": 1, "lv": 0}
+	var I: Dictionary = Game.item(id)
+	_clear(dlg)
+	dlg.visible = true
+	_pause(true)
+	var shut := func():
+		dlg.visible = false
+		if not root.visible:
+			_pause(false)
+	var dim := Button.new()
+	dim.focus_mode = Control.FOCUS_NONE
+	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var dsb := StyleBoxFlat.new()
+	dsb.bg_color = Color(0, 0, 0, 0.6)
+	for s in ["normal", "hover", "pressed"]:
+		dim.add_theme_stylebox_override(s, dsb)
+	dim.pressed.connect(shut)
+	dlg.add_child(dim)
+	var cc := CenterContainer.new()
+	cc.set_anchors_preset(Control.PRESET_FULL_RECT)
+	cc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dlg.add_child(cc)
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", U.glass(26, 22, 0.97, Color(1, 0.75, 0.4, 0.35)))
+	p.custom_minimum_size = Vector2(minf(680.0, dlg.size.x - 80.0), 0)
+	cc.add_child(p)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	p.add_child(v)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 14)
+	top.add_child(_icon(id, 80))
+	var tv := VBoxContainer.new()
+	tv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var nm: String = I["n"] + (" x%d" % int(r["n"]) if r != null and int(r["n"]) > 1 else "")
+	tv.add_child(_lbl(nm, 26, Color(I["c"]).lightened(0.35), "bold", true))
+	var kinds := {"mat": "Material", "food": "Food", "potion": "Tonic", "place": "Buildable", "pick": "Pickaxe", "sword": "Melee weapon",
+		"ranged": "Magic staff" if I.get("magic", false) else "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "boots": "Foot armour",
+		"lantern": "Lantern", "charm": "Charm", "rune": "Rune", "bomb": "Throwable", "rod": "Fishing rod", "tome": "Summoning tome"}
+	var sub: String = kinds.get(I["k"], "")
+	if I.has("tier"):
+		sub += "  ·  tier %d" % int(I["tier"])
+	tv.add_child(_lbl(sub, 17, U.MUT))
+	top.add_child(tv)
+	var x := _btn("", shut, Color("6a2a22"), true, 60)
+	var xg := _glyph("x", 24, U.INK)
+	xg.position = Vector2(18, 16)
+	xg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	x.add_child(xg)
+	x.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	top.add_child(x)
+	v.add_child(top)
+	v.add_child(_info(it, true, r == null))
+	if r != null:
+		var locked := Game.hearth_level() < int(r["hl"])
+		v.add_child(_lbl("Needs %d ember shards at the hearth first." % int(r["hl"]) if locked else "Costs:", 18, U.BAD if locked else U.MUT, "semi"))
+		if not locked:
+			v.add_child(_cost_row(r["cost"]))
+			var h := HBoxContainer.new()
+			h.add_theme_constant_override("separation", 10)
+			h.alignment = BoxContainer.ALIGNMENT_END
+			var mx := Game.max_craft(r)
+			if int(I["stack"]) > 1 and mx > 1:
+				var n := mini(mx, 10)
+				h.add_child(_btn("Make x%d" % n, func():
+					Game.craft(r, n)
+					item_popup(id, null, r), Color(1, 1, 1, 0.12), true, 150))
+			h.add_child(_btn("Make", func():
+				Game.craft(r, 1)
+				item_popup(id, null, r), U.AC, Game.recipe_ok(r), 150))
+			v.add_child(h)
 
 
 func _to_hotbar(i: int) -> void:
@@ -657,16 +897,14 @@ func near_stations() -> Dictionary:
 func _craft() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 10)
-	var near := near_stations()
-	var names := []
-	for k in near:
-		names.append(D.STATION_NAMES[k])
-	v.add_child(_title("Crafting", "Nearby: " + ", ".join(names) + ". Build stations to unlock more recipes."))
-	var groups := ["", "workbench", "furnace", "anvil", "arcane", "cookpot", "alchemy"]
+	var station: String = ctx.get("station", "")
+	if station == "":
+		v.add_child(_title("Crafting by hand", "Stand next to a workbench, furnace, anvil, cookpot or other station and tap its gold button to see what it makes. Tap any recipe to see what it does."))
+	else:
+		v.add_child(_lbl("Tap a recipe to see what it does.", 17, U.MUT))
+	var groups := [station]
 	var hl := Game.hearth_level()
 	for gname in groups:
-		if not near.has(gname):
-			continue
 		v.add_child(_lbl(D.STATION_NAMES[gname], 22, U.GOLD, "display"))
 		var flow := HFlowContainer.new()
 		flow.add_theme_constant_override("h_separation", 10)
@@ -691,6 +929,7 @@ func _recipe_card(r: Dictionary) -> Control:
 	var locked := Game.hearth_level() < int(r["hl"])
 	var card := _card(Color(U.AC, 0.07) if ok else Color(1, 1, 1, 0.035))
 	card.custom_minimum_size = Vector2(430, 0)
+	_tap_to_open(card, func(): item_popup(r["out"], null, r))
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 10)
 	h.add_child(_icon(r["out"], 60))
@@ -910,6 +1149,8 @@ func _skill_row(sk: Dictionary) -> Button:
 	b.add_theme_stylebox_override("pressed", U.slot_box(true))
 	var id: String = sk["id"]
 	b.pressed.connect(func():
+		if dragged:
+			return
 		Sfx.play("ui")
 		sk_sel = id
 		tal_sel = 0
@@ -1006,6 +1247,8 @@ func _talent_tree(sk: Dictionary) -> Control:
 		b.add_theme_stylebox_override("pressed", U.slot_box(true, false, tint))
 		var ii := i
 		b.pressed.connect(func():
+			if dragged:
+				return
 			Sfx.play("ui")
 			tal_sel = ii
 			_refresh())
