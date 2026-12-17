@@ -286,7 +286,8 @@ func _draw_hud() -> void:
 	var food: float = Game.s.get("food", 100.0)
 	var fcol := Color("e8a23a") if food >= 20.0 else (Color("ff6a2a") if fmod(Time.get_ticks_msec() / 400.0, 2.0) < 1.0 else Color("8a3a1a"))
 	_seg_bar(Vector2(hx, 60), 220.0, food / 100.0, fcol, "utensils", "")
-	var y := 102.0
+	_seg_bar(Vector2(hx, 60 + 42), 220.0, play.mana / maxf(1.0, float(st["maxmana"])), Color("4a8aff"), "droplet", "")
+	var y := 144.0
 	var b: Dictionary = Game.s.get("buff", {})
 	if not b.is_empty():
 		var it: Dictionary = Game.item(b["id"])
@@ -297,6 +298,8 @@ func _draw_hud() -> void:
 		y += 40
 	if play.potion_cd > 0.0:
 		g.draw_string(fb, Vector2(hx, y + 20), "Tonic ready in %ds" % ceili(play.potion_cd), HORIZONTAL_ALIGNMENT_LEFT, -1, 18, U.MUT)
+	if not play.fish.is_empty():
+		_draw_fishing()
 	# ring name + depth
 	var c: Vector2i = play.tile_of(play.pp)
 	var ring: int = play.cur_ring if play.cur_ring >= 0 else 0
@@ -484,3 +487,36 @@ func _pill(c: Vector2, label: String) -> void:
 	var r := Rect2(c - Vector2(w * 0.5, 30), Vector2(w, 60))
 	g.draw_style_box(U.grad_box(U.GOLD, U.GOLD), r)
 	U.text_c(g, f, label, c, 22, Color("1a1206"))
+
+
+func _draw_fishing() -> void:
+	var f: Dictionary = play.fish
+	var sz := get_viewport().get_visible_rect().size
+	var c := Vector2(sz.x * 0.5, sz.y - 230.0)
+	var fb := U.font("bold")
+	match f["st"]:
+		"wait":
+			U.text_c(g, fb, "Waiting for a bite...", c, 18, U.MUT, 5, U.OUT)
+		"bite":
+			var on := fmod(Time.get_ticks_msec() / 150.0, 2.0) < 1.0
+			U.text_c(g, fb, "Bite!  Tap USE", c, 28, U.GOLD if on else U.INK, 8, U.OUT)
+		"reel":
+			var w := 420.0
+			var box := Rect2(c - Vector2(w * 0.5, 24), Vector2(w, 48))
+			g.draw_style_box(U.pixbox(Color(0.07, 0.04, 0.035, 0.95), Color("8a6446"), 1, 0, true, 1), box)
+			var inner := Rect2(box.position + Vector2(9, 9), box.size - Vector2(18, 18))
+			g.draw_rect(inner, Color("1a3a5a"))
+			var zw := floorf(inner.size.x * float(f["w"]) / 3.0) * 3.0
+			var zx := floorf((inner.position.x + inner.size.x * float(f["zone"]) - zw * 0.5) / 3.0) * 3.0
+			g.draw_rect(Rect2(zx, inner.position.y, zw, inner.size.y), Color("d9a033"))
+			g.draw_rect(Rect2(zx, inner.position.y, zw, 3), U.GOLD)
+			var nx := floorf((inner.position.x + inner.size.x * float(f["n"])) / 3.0) * 3.0
+			g.draw_rect(Rect2(nx - 6, box.position.y + 3, 12, box.size.y - 6), U.OUT)
+			g.draw_rect(Rect2(nx - 3, box.position.y + 6, 6, box.size.y - 12), Color("f6ead6"))
+			for i in 3:
+				var pr := Rect2(c + Vector2(-48 + i * 36, 36), Vector2(24, 24))
+				g.draw_rect(pr, U.OUT)
+				g.draw_rect(pr.grow(-3), U.GOOD if i < int(f["hits"]) else Color("3a2a20"))
+			for i in int(f["miss"]):
+				U.draw_icon(g, "x", c + Vector2(w * 0.5 + 30 + i * 30, 0), 24, U.BAD)
+			U.text_c(g, fb, "Tap USE in the gold!", c + Vector2(0, -48), 18, U.INK, 5, U.OUT)

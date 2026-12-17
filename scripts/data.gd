@@ -82,6 +82,45 @@ const MEALS := [
 	{"id": "star_feast", "n": "Starfeast", "cost": {"starpetal": 2, "duskbloom": 1, "glowcap": 2}, "heal": 0.6, "buff": {"allp": 20.0, "regen": 2.0}, "d": "Everything +20%.", "c": "fff0c0"},
 ]
 
+## Fish by biome ring: [id, name, colour, belly colour, heal, rare]. No fish in Cinder Hollow (no water).
+const FISH := [
+	[], [["fish_mossback", "Mossback Carp", "6a8a3a", "c8d890", 0.16, false], ["fish_glowgill", "Glowgill", "4ad0e0", "e0fff8", 0.22, true]],
+	[["fish_cinderfin", "Cinderfin", "e0582a", "ffc060", 0.18, false], ["fish_magma_eel", "Magma Eel", "8a2a1a", "ff8a2a", 0.26, true]],
+	[["fish_glass_perch", "Glass Perch", "8ac8e0", "e8f8ff", 0.2, false], ["fish_prism_koi", "Prism Koi", "e070c0", "fff0a0", 0.28, true]],
+	[["fish_brass_pike", "Brass Pike", "b8903a", "f0e0a0", 0.22, false], ["fish_gilded_ray", "Gilded Ray", "ffcc4d", "fff4c0", 0.3, true]],
+	[["fish_frost_cod", "Frost Cod", "7a9ab8", "e0f0ff", 0.24, false], ["fish_aurora_trout", "Aurora Trout", "60e0b0", "c0a0ff", 0.32, true]],
+	[["fish_void_angler", "Void Angler", "4a2a6e", "c070ff", 0.26, false], ["fish_dusk_jelly", "Duskjelly", "a060e0", "ffd0ff", 0.34, true]],
+	[["fish_star_guppy", "Star Guppy", "e8d890", "ffffff", 0.3, false], ["fish_comet_koi", "Comet Koi", "70a0ff", "fff0c0", 0.4, true]],
+]
+
+## Fish dishes are meals too (cookpot, 10 minute buff).
+const FISH_MEALS := [
+	{"id": "fish_skewer", "n": "Fish Skewer", "cost": {"fish_mossback": 2, "wood": 1}, "heal": 0.35, "buff": {"rangedp": 20.0, "fishing": 10.0}, "d": "Ranged damage +20%, fishing power +10.", "c": "c8a060"},
+	{"id": "fish_spiced_eel", "n": "Spiced Eel", "cost": {"fish_magma_eel": 1, "fish_cinderfin": 1, "firebloom": 1}, "heal": 0.35, "buff": {"maxmana": 40.0, "manareg": 50.0}, "d": "Max mana +40, mana regeneration +50%.", "c": "e0582a"},
+	{"id": "fish_chowder", "n": "Glasswater Chowder", "cost": {"fish_glass_perch": 2, "lakereed": 1}, "heal": 0.4, "buff": {"fishing": 20.0, "luck": 25.0}, "d": "Fishing power +20, loot +25%.", "c": "e8f0f0"},
+	{"id": "fish_frost_sushi", "n": "Frost Sushi", "cost": {"fish_frost_cod": 2, "frostberry": 1}, "heal": 0.4, "buff": {"minionp": 30.0, "magicp": 20.0}, "d": "Familiar damage +30%, magic damage +20%.", "c": "e0f0ff"},
+	{"id": "fish_star_platter", "n": "Star Platter", "cost": {"fish_star_guppy": 2, "fish_prism_koi": 1}, "heal": 0.6, "buff": {"dmgp": 25.0, "maxmana": 60.0}, "d": "Damage +25%, max mana +60.", "c": "fff0c0"},
+]
+
+## Rods: [id, name, colour, fishing power, can fish lava, cost, station].
+const RODS := [
+	["rod_1", "Reed Rod", "a0704a", 5.0, false, {"wood": 6, "fiber": 6}, "workbench"],
+	["rod_2", "Iron Rod", "b8c0c8", 15.0, false, {"iron_bar": 4, "fiber": 6}, "anvil"],
+	["rod_3", "Emberite Rod", "ff6a2a", 30.0, true, {"emberite_bar": 5, "cinder_core": 2}, "anvil"],
+	["rod_4", "Aurum Rod", "ffcc4d", 50.0, true, {"aurum_bar": 6, "brass_cog": 2}, "anvil"],
+	["rod_5", "Starsteel Rod", "fff0b0", 80.0, true, {"starsteel_bar": 8, "star_mote": 2}, "arcane"],
+]
+
+const STAFF_NAMES := ["Ember Wand", "Moss Rod", "Ashen Staff", "Glass Wand", "Bastion Sceptre", "Rime Staff", "Void Staff", "Star Sceptre"]
+
+## Summoning tomes: [id, name, colour, tier, familiar name].
+const TOMES := [
+	["tome_1", "Ember Tome", "ff8a3a", 1, "Ember Wisp"],
+	["tome_2", "Moss Grimoire", "8fe06a", 3, "Moss Sprite"],
+	["tome_3", "Glass Codex", "8ae0ff", 5, "Glass Shard"],
+	["tome_4", "Star Codex", "fff0b0", 7, "Star Familiar"],
+]
+
 const POTIONS := [
 	{"id": "tonic_1", "n": "Glow Tonic", "cost": {"glowcap": 2, "chitin": 1}, "heal": 0.45, "st": "workbench", "c": "6fe0ff"},
 	{"id": "tonic_2", "n": "Spore Tonic", "cost": {"sporecap": 2, "spore_sac": 1}, "heal": 0.6, "st": "alchemy", "c": "a8e060"},
@@ -184,7 +223,7 @@ const SKILLS := [
 			["vein_sense", "Vein Sense", "gem", "t_ore", 4.0, "+{v}% chance of an extra ore from ore walls"],
 			["stonewise", "Stonewise", "clock", "mspeed", 3.0, "+{v}% mining speed"],
 			["pickhand", "Pickhand", "sword", "t_pickhand", 3.0, "{v}% of your mining power is added to melee damage"],
-			["blast_craft", "Blast Craft", "zap", "t_bomb", 6.0, "+{v}% bomb damage"],
+			["second_wind", "Second Wind", "heart", "t_mineheal", 0.2, "Breaking a wall heals {v}% of max health"],
 			["prospector", "Prospector", "coins", "luck", 3.0, "+{v}% loot luck"],
 			["rockfall_run", "Rockfall Run", "footprints", "t_minerush", 5.0, "+{v}% move speed for 3 seconds after breaking a wall"],
 			["relic_finder", "Relic Finder", "sparkles", "t_relic", 0.3, "{v}% chance to unearth a gem from any wall"]]},
@@ -206,6 +245,33 @@ const SKILLS := [
 			["venom_tips", "Venom Tips", "leaf", "t_poison", 4.0, "{v}% chance for hits to poison"],
 			["still_hunter", "Still Hunter", "eye", "t_still", 6.0, "+{v}% ranged damage after standing still for 2 seconds"],
 			["deadeye", "Deadeye", "star", "critd", 8.0, "+{v}% critical hit damage"]]},
+	{"id": "magic", "n": "Magic", "i": "sparkles", "d": "+0.5% magic damage per level", "stat": "magicp", "per": 0.5, "how": "Defeat creatures with staffs.",
+		"t": [["arcane_focus", "Arcane Focus", "sparkles", "magicp", 3.0, "+{v}% magic damage"],
+			["mana_well", "Mana Well", "droplet", "maxmana", 10.0, "+{v} max mana"],
+			["keen_mind", "Keen Mind", "eye", "t_magcrit", 2.0, "+{v}% critical chance with spells"],
+			["flowing_mana", "Flowing Mana", "droplet", "manareg", 8.0, "+{v}% mana regeneration"],
+			["overcharge", "Overcharge", "zap", "t_overcharge", 5.0, "+{v}% magic damage while mana is above 80%"],
+			["mana_shield", "Mana Shield", "shield", "t_manashield", 4.0, "{v}% of damage you take drains mana instead"],
+			["spell_echo", "Spell Echo", "star", "t_echo", 3.0, "{v}% chance a spell casts twice"],
+			["soul_siphon", "Soul Siphon", "moon", "t_siphon", 5.0, "{v}% chance on spell hit to restore 10 mana"]]},
+	{"id": "summoning", "n": "Summoning", "i": "book-open", "d": "+0.5% minion damage per level", "stat": "minionp", "per": 0.5, "how": "Let your familiars fight.",
+		"t": [["bond", "Bond", "heart", "minionp", 3.0, "+{v}% minion damage"],
+			["swift_familiars", "Swift Familiars", "zap", "t_minspd", 4.0, "+{v}% minion attack speed"],
+			["lasting_bond", "Lasting Bond", "clock", "t_mindur", 10.0, "Familiars stay {v}% longer"],
+			["cheap_call", "Cheap Call", "droplet", "t_mincost", 6.0, "Summoning costs {v}% less mana"],
+			["pack_tactics", "Pack Tactics", "sword", "t_pack", 1.0, "+{v}% damage for every familiar you have out"],
+			["familiar_guard", "Familiar Guard", "shield", "t_minguard", 1.5, "Take {v}% less damage for every familiar you have out"],
+			["twin_call", "Twin Call", "sparkles", "t_twin", 8.0, "{v}% chance to summon two familiars at once"],
+			["lifebond", "Lifebond", "heart", "t_minheal", 4.0, "{v}% chance on familiar hit to heal you 2% health"]]},
+	{"id": "explosives", "n": "Explosives", "i": "flame", "d": "+1% blast damage per level", "stat": "explp", "per": 1.0, "how": "Blow things up with bombs.",
+		"t": [["bigger_bang", "Bigger Bang", "flame", "t_radius", 8.0, "+{v}% blast radius"],
+			["spare_fuse", "Spare Fuse", "package", "t_nobomb", 6.0, "{v}% chance a bomb is not used up"],
+			["short_fuse", "Short Fuse", "clock", "t_fuse", 8.0, "Bombs go off {v}% sooner"],
+			["shaped_charge", "Shaped Charge", "skull", "t_blastboss", 6.0, "+{v}% blast damage against guardians"],
+			["powder_keg", "Powder Keg", "zap", "explp", 5.0, "+{v}% blast damage"],
+			["adrenaline", "Adrenaline", "sword", "t_blastrush", 8.0, "+{v}% melee damage for 4 seconds after a blast"],
+			["afterburn", "Afterburn", "flame", "t_afterburn", 15.0, "{v}% chance blasts set creatures on fire"],
+			["firestorm", "Firestorm", "flame", "t_napalm", 12.0, "{v}% chance blasts leave burning ground"]]},
 	{"id": "vitality", "n": "Vitality", "i": "heart", "d": "+2 max health per level", "stat": "maxhp", "per": 2.0, "how": "Defeat creatures and take hits.",
 		"t": [["hardy", "Hardy", "heart", "t_hpp", 3.0, "+{v}% max health"],
 			["full_vigor", "Full Vigor", "star", "t_fullhp", 2.0, "+{v}% damage while at full health"],
@@ -242,6 +308,15 @@ const SKILLS := [
 			["bellows", "Bellows", "flame", "t_smelt", 5.0, "{v}% chance of an extra bar when smelting"],
 			["master_forger", "Master Forger", "anvil", "t_upcost", 4.0, "Gear upgrades cost {v}% less"],
 			["bulwark", "Bulwark", "shield", "t_bulwark", 3.0, "Take {v}% less damage below 30% health"]]},
+	{"id": "fishing", "n": "Fishing", "i": "droplet", "d": "+1 fishing power per level", "stat": "fishing", "per": 1.0, "how": "Catch fish with a rod.",
+		"t": [["quick_bite", "Quick Bite", "clock", "t_bite", 6.0, "Fish bite {v}% faster"],
+			["steady_hands", "Steady Hands", "hand", "t_zone", 6.0, "The reel zone is {v}% wider"],
+			["lucky_lure", "Lucky Lure", "coins", "t_treasure", 2.0, "+{v}% chance to hook treasure"],
+			["waders", "Waders", "footprints", "t_wade", 10.0, "Water slows you {v}% less"],
+			["rare_waters", "Rare Waters", "star", "t_rarefish", 3.0, "+{v}% chance of a rare fish"],
+			["double_catch", "Double Catch", "plus", "t_doublefish", 4.0, "{v}% chance to land two fish"],
+			["harpooner", "Harpooner", "bow-arrow", "t_harpoon", 4.0, "{v}% of your fishing power is added to ranged damage"],
+			["fish_feast", "Fish Feast", "utensils", "t_fishfeast", 4.0, "+{v}% damage for 2 minutes after eating fish"]]},
 	{"id": "cooking", "n": "Cooking", "i": "utensils", "d": "+0.2% chance of an extra meal per level", "stat": "t_extrameal", "per": 0.2, "how": "Cook meals at a cookpot.",
 		"t": [["hearty_portions", "Hearty Portions", "utensils", "t_mealfood", 6.0, "Meals fill you {v}% more"],
 			["slow_burn", "Slow Burn", "clock", "t_buffdur", 8.0, "Meal buffs last {v}% longer"],
@@ -284,7 +359,7 @@ static var GROUND_ID := {}
 static var GEAR_NAMES := {
 	"pick": "Pickaxe", "sword": "Sword", "ranged": "", "helm": "Helm", "chest": "Cuirass", "boots": "Greaves",
 }
-const RANGED_NAMES := ["Sling", "Shortbow", "Flamebow", "Glass Repeater", "Gilded Longbow", "Rime Crossbow", "Void Staff", "Star Scepter"]
+const RANGED_NAMES := ["Sling", "Shortbow", "Flamebow", "Glass Repeater", "Gilded Longbow", "Rime Crossbow", "Duskwood Bow", "Starfall Bow"]
 
 
 static func _static_init() -> void:
@@ -310,6 +385,8 @@ static func gear_stats(slot: String, t: int) -> Dictionary:
 			return {"melee": 10.0 * p}
 		"ranged":
 			return {"ranged": 7.5 * p}
+		"staff":
+			return {"magic": 9.0 * p, "maxmana": 10.0 * t}
 		"helm":
 			return {"armor": 3.0 * a, "maxhp": 10.0 * a}
 		"chest":
@@ -340,6 +417,20 @@ static func _build_items() -> void:
 		_item(k, {"n": FOODS[k][0], "k": "food", "c": FOODS[k][1], "heal": FOODS[k][2], "plant": true, "d": "Eat it, or grow more in a planter."})
 	for m in MEALS:
 		_item(m["id"], {"n": m["n"], "k": "food", "c": m["c"], "heal": m["heal"], "buff": m["buff"], "d": m["d"]})
+	for m in FISH_MEALS:
+		_item(m["id"], {"n": m["n"], "k": "food", "c": m["c"], "heal": m["heal"], "buff": m["buff"], "d": m["d"]})
+	for ring in FISH:
+		for f in ring:
+			_item(f[0], {"n": f[1], "k": "food", "c": f[2], "c2": f[3], "heal": f[4], "fish": true, "rare": f[5],
+				"d": ("A rare catch. " if f[5] else "") + "Eat it raw or cook it."})
+	for rd in RODS:
+		_item(rd[0], {"n": rd[1], "k": "rod", "c": rd[2], "fishing": rd[3], "lava": rd[4], "stack": 1,
+			"d": "Fishing power %d.%s Use it facing water." % [int(rd[3]), " Can fish in lava." if rd[4] else ""]})
+	for tm in TOMES:
+		_item(tm[0], {"n": tm[1], "k": "tome", "c": tm[2], "tier": tm[3], "minion": 6.0 * pow(1.9, tm[3]), "fam": tm[4], "stack": 1,
+			"d": "Summons a %s that fights beside you. Costs mana." % tm[4]})
+	_item("blast_charge", {"n": "Blast Charge", "k": "bomb", "c": "e03a2a", "blast": 2.8, "mult": 7.0, "d": "A big blast with a wide reach."})
+	_item("fire_flask", {"n": "Fire Flask", "k": "bomb", "c": "ff9a2a", "blast": 1.6, "mult": 2.5, "fire": true, "d": "Bursts into flames that keep burning."})
 	for p in POTIONS:
 		_item(p["id"], {"n": p["n"], "k": "potion", "c": p["c"], "heal": p["heal"], "d": "Restores %d%% health instantly." % int(p["heal"] * 100.0)})
 	_item("return_rune", {"n": "Return Rune", "k": "rune", "c": "ffb04a", "d": "Carries you home to the hearth."})
@@ -378,6 +469,8 @@ static func _build_items() -> void:
 			if slot == "pick":
 				d["d"] = "Mines walls up to tier %d." % t
 			_item("%s_%d" % [slot, t], d)
+		_item("staff_%d" % t, {"n": STAFF_NAMES[t - 1], "k": "ranged", "magic": true, "tier": t, "c": M["c"], "stack": 1, "stats": gear_stats("staff", t),
+			"d": "Casts spells that cost mana." + (" Bolts burst on impact." if t >= 3 else "") + (" Casts three bolts." if t >= 5 else "") + (" Bolts seek their target." if t >= 7 else "")})
 	_item("pick_0", {"n": "Worn Pick", "k": "pick", "tier": 0, "c": "8a7a6a", "stack": 1, "stats": gear_stats("pick", 0), "d": "Mines the soft walls of Cinder Hollow."})
 	_item("sword_0", {"n": "Root Club", "k": "sword", "tier": 0, "c": "a0704a", "stack": 1, "stats": gear_stats("sword", 0)})
 	var lan := [["lantern_1", "Glow Lantern", 1, 2.0, "6fe0ff"], ["lantern_2", "Ember Lantern", 3, 3.5, "ff8a40"],
@@ -519,6 +612,11 @@ static func _build_recipes() -> void:
 		if mat != "":
 			rc[mat] = 3
 		_r("ranged_%d" % t, 1, rc, st)
+		var sc := {bar: 5, "wood": 4}
+		sc[GEMS[t - 1]["id"]] = 1
+		if mat != "":
+			sc[mat] = 2
+		_r("staff_%d" % t, 1, sc, st)
 		var hc := {bar: 8}
 		var cc := {bar: 12}
 		var bc := {bar: 6}
@@ -536,8 +634,16 @@ static func _build_recipes() -> void:
 	_r("lantern_2", 1, {"emberite_bar": 6, "cinder_core": 3}, "anvil")
 	_r("lantern_3", 1, {"aurum_bar": 8, "topaz": 1}, "anvil")
 	_r("lantern_4", 1, {"starsteel_bar": 10, "starshard": 2}, "arcane")
-	for m in MEALS:
+	for m in MEALS + FISH_MEALS:
 		_r(m["id"], 1, m["cost"], "cookpot")
+	for rd in RODS:
+		_r(rd[0], 1, rd[5], rd[6])
+	_r("tome_1", 1, {"copper_bar": 4, "amber": 1, "fiber": 6}, "workbench")
+	_r("tome_2", 1, {"emberite_bar": 5, "jade": 1, "spore_sac": 4}, "anvil")
+	_r("tome_3", 1, {"aurum_bar": 6, "aquamarine": 2, "shell_plate": 4}, "anvil")
+	_r("tome_4", 1, {"voidglass_bar": 8, "opal": 2, "veil_silk": 4}, "arcane")
+	_r("blast_charge", 2, {"cinder_core": 2, "emberite_bar": 1, "fiber": 2}, "workbench", 3)
+	_r("fire_flask", 2, {"firebloom": 2, "cinder_core": 1, "stone": 2}, "workbench", 2)
 	for i in range(1, POTIONS.size()):
 		_r(POTIONS[i]["id"], 2, POTIONS[i]["cost"], POTIONS[i]["st"])
 
@@ -551,5 +657,7 @@ const STAT_NAMES := {
 	"minep": "Mining power", "mspeed": "Mining speed", "armorp": "Armour", "crit": "Critical chance", "critd": "Critical damage",
 	"allp": "Every stat", "xpp": "Skill XP", "thorns": "Thorns", "poison": "Poison", "burn": "Burn", "chain": "Chain hits",
 	"freeze": "Freeze", "pierce": "Pierce", "arc": "Swing width", "meleep": "Melee damage", "rangedp": "Ranged damage", "forage": "Double harvest",
+	"magic": "Magic damage", "magicp": "Magic damage", "maxmana": "Max mana", "manareg": "Mana regeneration", "minionp": "Familiar damage",
+	"explp": "Blast damage", "fishing": "Fishing power",
 }
-const PCT_STATS := ["speedp", "luck", "dmgp", "minep", "mspeed", "armorp", "crit", "critd", "allp", "xpp", "meleep", "rangedp", "forage", "thorns", "arc"]
+const PCT_STATS := ["speedp", "luck", "dmgp", "minep", "mspeed", "armorp", "crit", "critd", "allp", "xpp", "meleep", "rangedp", "forage", "thorns", "arc", "magicp", "manareg", "minionp", "explp"]

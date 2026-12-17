@@ -94,6 +94,33 @@ func _ready() -> void:
 			info.append([mb.id, snappedf((mb.p - play.pp).length() / play.TS, 0.1), mb.hidden])
 		print(k, " mobs ", info)
 		await snap(k)
+	# fishing with a familiar out
+	go(Vector2(-285, 0))
+	var c0: Vector2i = play.tile_of(play.pp)
+	for dy in range(-1, 3):
+		for dx in range(2, 6):
+			play.world.set_block(c0.x + dx, c0.y + dy, 0)
+			play.world.set_ground(c0.x + dx, c0.y + dy, Game.D.gid("water"))
+	play._update_chunks(true)
+	play._update_light(true)
+	Game.s["inv"][0] = {"id": "rod_2", "n": 1, "lv": 0}
+	Game.s["inv"][1] = {"id": "tome_1", "n": 1, "lv": 0}
+	Game.s["inv"][2] = {"id": "fish_glass_perch", "n": 3, "lv": 0}
+	Game.s["inv"][3] = {"id": "fire_flask", "n": 5, "lv": 0}
+	Game.s["sel"] = 0
+	play.face = Vector2.RIGHT
+	play.mana = 100.0
+	play._summon(Game.item("tome_1"))
+	play._start_fish(Game.item("rod_2"))
+	play.fish["st"] = "bite"
+	play._fish_tap()
+	play.fish["hits"] = 1
+	play.fish["n"] = 0.3
+	for i in 30:
+		play._minions(0.03, Game.stats())
+	await frames(4)
+	await snap("fishing")
+	play.fish = {}
 	var A: Dictionary = play.world.arenas[2]
 	go(Vector2(A["c"]) + Vector2(0, 4))
 	play.wake_boss(A)
@@ -106,8 +133,11 @@ func _ready() -> void:
 		Game.s["sk"][skn[0]]["lv"] = skn[1]
 		Game.s["sk"][skn[0]]["xp"] = Game.xp_need(skn[1]) * 0.6
 	Game.s["sk"]["mining"]["t"] = [5, 0, 1, 0, 0, 0, 0, 0]
-	play.menu.tal_sel = 2
 	Game._dirty = true
+	play.menu.sk_sel = "magic"
+	Game.s["sk"]["magic"]["lv"] = 27
+	Game.s["sk"]["magic"]["t"] = [5, 3, 0, 0, 0, 0, 0, 0]
+	play.menu.tal_sel = 1
 	for t in ["bag", "craft", "hearth", "skills", "journal", "map"]:
 		play.menu.open_tab(t)
 		await frames(6)

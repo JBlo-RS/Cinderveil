@@ -175,7 +175,7 @@ func _ready() -> void:
 	Game.s["look"] = {"hair": 2, "skin": "8a5434", "hc": "b8342c", "shirt": "4a8a3c", "pants": "3a3a44"}
 	check(ART.player(Game.s["look"], "side", 2) != null, "player sprite composites")
 	# skills and talents
-	check(D.SKILLS.size() == 8, "eight skills")
+	check(D.SKILLS.size() == 12, "twelve skills")
 	for sk in D.SKILLS:
 		check(sk["t"].size() == 8, sk["id"] + " has eight talents")
 	Game.s["sk"]["mining"]["lv"] = 0
@@ -204,6 +204,77 @@ func _ready() -> void:
 	check(float(Game.s["sk"]["crafting"]["xp"]) > 0.0 or int(Game.s["sk"]["crafting"]["lv"]) > 0, "crafting gives crafting xp")
 	Game.s["sk"]["mining"]["t"] = [0, 0, 0, 0, 0, 0, 0, 0]
 	Game._dirty = true
+	# magic, familiars, bombs, fishing
+	check(Game.item("staff_3").get("magic", false) and Game.eq_slot_for("staff_3") == "ranged", "staffs go in the weapon slot")
+	check(float(Game.stats()["maxmana"]) >= 100.0 and float(Game.stats()["manareg"]) > 0.0, "mana stats")
+	for f in D.FISH:
+		for fi in f:
+			check(Game.item(fi[0]).get("fish", false) and ART.item(fi[0]) != null, fi[0] + " exists with art")
+	for id in ["rod_1", "rod_5", "tome_1", "tome_4", "staff_1", "staff_8", "blast_charge", "fire_flask", "fish_skewer"]:
+		check(ART.item(id) != null, id + " has art")
+	check(ART.minion(Color.RED) != null, "familiar sprite")
+	# live systems
+	play.mobs.clear()
+	play.hazards.clear()
+	play.dead_t = 0.0
+	play.pp = Vector2(0.5, 3.5) * D.TS
+	var foe = play.make_mob("grub", play.pp + Vector2(D.TS * 2.5, 0), 1.0)
+	foe.hp = 1.0e6
+	foe.mhp = 1.0e6
+	play.mobs.append(foe)
+	play.mana = 100.0
+	play._summon(Game.item("tome_1"))
+	check(play.minions.size() >= 1 and play.mana < 100.0, "tome summons a familiar for mana")
+	for _n in 120:
+		play._minions(0.03, Game.stats())
+	check(foe.hp < 1.0e6, "familiar attacks creatures")
+	Game.s["eq"]["ranged"] = {"id": "staff_5", "n": 1, "lv": 0}
+	Game._dirty = true
+	play.mana = 100.0
+	play._fire(Game.stats(), foe)
+	check(play.shots.size() >= 3 and play.mana < 100.0, "staff casts three bolts for mana")
+	play.mana = 0.0
+	check(not play._can_fire(), "no casting without mana")
+	play.shots.clear()
+	play.minions.clear()
+	var hp0: float = foe.hp
+	var h = PLAY.Haz.new()
+	h.p = foe.p
+	h.r = 1.8
+	h.t = 0.0
+	h.kind = "bomb"
+	h.dmg = 50.0
+	h.a = 1.0
+	play._explode(h)
+	check(foe.hp < hp0 and play.hazards.any(func(x): return x.kind == "fire"), "fire flask blast hurts and leaves fire")
+	play.hazards.clear()
+	play.mobs.clear()
+	# fishing on a pond next to the player
+	var c0: Vector2i = play.tile_of(play.pp)
+	for dx in range(1, 4):
+		Game.world.set_block(c0.x + dx, c0.y, 0)
+		Game.world.set_ground(c0.x + dx, c0.y, D.gid("water"))
+	play.face = Vector2.RIGHT
+	play.move = Vector2.ZERO
+	for hi in Game.HOT:
+		Game.s["inv"][hi] = null
+	Game.s["inv"][0] = {"id": "rod_2", "n": 1, "lv": 0}
+	Game.s["sel"] = 0
+	var ring: int = Game.world.ring_at(c0.x + 2, c0.y)
+	if D.FISH[ring].is_empty():
+		check(true, "no fish in ring 0 (dry biome)")
+	else:
+		play._start_fish(Game.item("rod_2"))
+		check(not play.fish.is_empty(), "casting a line")
+	# force a reel in any ring to test the minigame
+	play.fish = {"st": "bite", "p": play.pp + Vector2(D.TS * 2, 0), "ring": 1, "pow": 20.0, "rod": "rod_2", "t": 1.0}
+	var d0: int = play.drops.size()
+	play._fish_tap()
+	check(play.fish["st"] == "reel", "hooked a fish")
+	for _n in 3:
+		play.fish["n"] = play.fish["zone"]
+		play._fish_tap()
+	check(play.fish.is_empty() and play.drops.size() > d0, "landed a catch")
 	Game.s["food"] = 42.5
 	Game.world.set_block(5, 5, D.bid("torch"))
 	Game.save_game()

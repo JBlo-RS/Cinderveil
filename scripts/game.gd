@@ -375,7 +375,8 @@ func stats() -> Dictionary:
 	var f := {"melee": 0.0, "ranged": 0.0, "mine": 0.0, "armor": 0.0, "maxhp": 0.0, "speedp": 0.0, "light": 0.0, "regen": 0.0,
 		"luck": 0.0, "dmgp": 0.0, "minep": 0.0, "mspeed": 0.0, "armorp": 0.0, "crit": 5.0, "critd": 50.0, "allp": 0.0, "xpp": 0.0,
 		"thorns": 0.0, "poison": 0.0, "burn": 0.0, "chain": 0.0, "freeze": 0.0, "pierce": 0.0, "arc": 0.0, "meleep": 0.0,
-		"rangedp": 0.0, "forage": 0.0, "hunger": 0.0}
+		"rangedp": 0.0, "forage": 0.0, "hunger": 0.0, "magic": 0.0, "magicp": 0.0, "maxmana": 0.0, "manareg": 0.0,
+		"minionp": 0.0, "explp": 0.0, "fishing": 0.0}
 	# talents
 	for sk in D.SKILLS:
 		var ranks: Array = s["sk"][sk["id"]].get("t", [])
@@ -419,6 +420,12 @@ func stats() -> Dictionary:
 	var melee := maxf(f["melee"], pick_melee) if f["melee"] > 0.0 else maxf(pick_melee, 3.0)
 	out["melee"] = melee * (1.0 + (f["dmgp"] + f["meleep"] + all) / 100.0)
 	out["ranged"] = f["ranged"] * (1.0 + (f["dmgp"] + f["rangedp"] + all) / 100.0)
+	out["ranged"] += float(f["fishing"]) * float(f.get("t_harpoon", 0.0)) / 100.0
+	out["magic"] = f["magic"] * (1.0 + (f["dmgp"] + f["magicp"] + all) / 100.0)
+	out["maxmana"] = 100.0 + f["maxmana"]
+	out["manareg"] = 7.0 * (1.0 + (f["manareg"] + all * 0.5) / 100.0)
+	out["minionp"] = f["minionp"] + f["dmgp"] + all
+	out["explp"] = f["explp"] + f["dmgp"] + all
 	out["mine"] = maxf(f["mine"], 4.0) * (1.0 + (f["minep"] + all) / 100.0)
 	out["mspeed"] = 1.0 + (f["mspeed"] + all * 0.5) / 100.0
 	out["speed"] = 4.4 * (1.0 + minf(f["speedp"] + all * 0.5, 120.0) / 100.0)
@@ -758,7 +765,7 @@ func claim_quest(i: int) -> bool:
 				give_relic(rel)
 		else:
 			add_item(r[0], int(r[1]))
-	var sk: Array = ["mining", "melee", "foraging", "explorer", "vitality", "crafting", "cooking"]
+	var sk: Array = ["mining", "melee", "foraging", "explorer", "vitality", "crafting", "cooking", "fishing", "explosives"]
 	add_xp(sk[rng.randi() % sk.size()], float(q["xp"]))
 	s["quests"].remove_at(i)
 	s["qdone"] = int(s["qdone"]) + 1

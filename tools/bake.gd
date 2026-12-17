@@ -967,6 +967,81 @@ func tool_ranged(col: String, t: int) -> Node3D:
 	return R
 
 
+func tool_staff(col: String, t: int) -> Node3D:
+	var R := Node3D.new()
+	var root := Node3D.new()
+	var wood := rock_mat("6a4a30", "3a2414", "2a1a0e", 0.12, 0.0, 0.0, 0.0, 0.8, 5.0)
+	var metal := std(col, 0.95, 0.3, col, 0.3)
+	var orb := gem_mat(Color(col).lightened(0.45).to_html(false), col, 1.8, 0.04, 0.3)
+	var long: bool = t % 2 == 1 and t > 1
+	var h: float = 1.9 if long else 1.3
+	root.add_child(mi(cyl(0.06, 0.08, h, 10), wood if t < 5 else metal, Vector3(0, -0.2, 0)))
+	root.add_child(mi(sph(18), orb, Vector3(0, h * 0.5 - 0.05, 0), Vector3.UP, Vector3.ONE * (0.5 if long else 0.4)))
+	if t >= 3:
+		root.add_child(mi(torus(0.24, 0.31), metal, Vector3(0, h * 0.5 - 0.05, 0), Vector3(1, 0.3, 0)))
+	if t >= 5:
+		for i in 3:
+			var a := TAU * i / 3.0
+			var dir := Vector3(cos(a), 0.8, sin(a)).normalized()
+			root.add_child(mi(prism(4, 0.06, 0.4, 0.25, 0.01), metal, Vector3(0, h * 0.5 - 0.3, 0) + dir * 0.18, dir))
+	root.add_child(mi(torus(0.07, 0.11), metal, Vector3(0, h * 0.5 - 0.4, 0)))
+	root.rotation = Vector3(-1.05, 0, -0.7)
+	R.add_child(root)
+	return R
+
+
+func tool_rod(col: String) -> Node3D:
+	var R := Node3D.new()
+	var root := Node3D.new()
+	var shaft: Material = rock_mat("8a6040", "4e3220", "2a1a0e", 0.12, 0.0, 0.0, 0.0, 0.8, 5.0) if col == "a0704a" else std(col, 0.9, 0.35, col, 0.15)
+	root.add_child(mi(cyl(0.035, 0.07, 2.1, 8), shaft, Vector3(0, 0, 0)))
+	root.add_child(mi(cyl(0.09, 0.09, 0.5, 10), std("3a2a20", 0.0, 0.8), Vector3(0, -0.8, 0)))
+	root.add_child(mi(cyl(0.18, 0.18, 0.12, 16), std("c8c0b0", 0.9, 0.3), Vector3(0.14, -0.5, 0), Vector3(1, 0, 0)))
+	root.add_child(mi(cyl(0.012, 0.012, 1.2, 4), std("f0f0e8", 0.0, 0.4), Vector3(0.32, 0.5, 0), Vector3(-0.35, 1, 0)))
+	root.add_child(mi(sph(10), std("e9473f", 0.1, 0.4), Vector3(0.5, -0.05, 0), Vector3.UP, Vector3.ONE * 0.16))
+	root.rotation = Vector3(-1.05, 0, -0.6)
+	R.add_child(root)
+	return R
+
+
+func tome(col: String, t: int) -> Node3D:
+	var R := Node3D.new()
+	var cover := std(Color(col).darkened(0.35).to_html(false), 0.2, 0.6)
+	R.add_child(mi(box(1.25, 1.55, 0.4), cover))
+	R.add_child(mi(box(1.15, 1.45, 0.3), std("efe2c4", 0.0, 0.9), Vector3(0.06, 0, 0)))
+	R.add_child(mi(box(0.12, 1.6, 0.44), std("3a2a20", 0.4, 0.6), Vector3(-0.62, 0, 0)))
+	R.add_child(mi(sph(14), gem_mat(Color(col).lightened(0.4).to_html(false), col, 2.2, 0.04, 0.2), Vector3(0.05, 0.05, 0.24), Vector3.UP, Vector3(0.38, 0.38, 0.18)))
+	R.add_child(mi(torus(0.24, 0.3), std("ffcc4d", 1.0, 0.25), Vector3(0.05, 0.05, 0.22), Vector3(0, 0, 1)))
+	R.rotation = Vector3(-0.35, 0.45, 0.1)
+	return R
+
+
+func fish_body(col: String, belly: String, id: String) -> Node3D:
+	var R := Node3D.new()
+	var skin := gem_mat(Color(col).lightened(0.15).to_html(false), col, 0.35 if id.ends_with("eel") or id.ends_with("jelly") else 0.15, 0.25, 0.2)
+	var root := Node3D.new()
+	if id.ends_with("jelly"):
+		var dome := sph(24)
+		dome.is_hemisphere = true
+		root.add_child(mi(dome, gem_mat(Color(col).lightened(0.4).to_html(false), col, 1.2, 0.1, 0.0), Vector3(0, 0.1, 0), Vector3.UP, Vector3(1.1, 0.9, 1.1)))
+		for i in 5:
+			root.add_child(mi(cyl(0.04, 0.02, 0.9, 6), std(belly, 0.0, 0.4, belly, 0.8), Vector3(-0.5 + i * 0.25, -0.35, 0), Vector3(0.15 * (i - 2), 1, 0)))
+		R.add_child(root)
+		return R
+	var eel: bool = id.ends_with("eel")
+	var len: float = 2.2 if eel else 1.5
+	var tall: float = 0.38 if eel else (0.85 if id.ends_with("ray") else 0.7)
+	root.add_child(mi(sph(24), skin, Vector3.ZERO, Vector3.UP, Vector3(len, tall, 0.5)))
+	root.add_child(mi(sph(18), std(belly, 0.1, 0.5), Vector3(0.05, -tall * 0.18, 0.06), Vector3.UP, Vector3(len * 0.8, tall * 0.55, 0.46)))
+	root.add_child(mi(prism(3, 0.42, 0.55, 0.3, 0.02), skin, Vector3(-len * 0.5 - 0.05, 0, 0), Vector3(-1, 0, 0), Vector3(1, 1, 0.25)))
+	root.add_child(mi(prism(3, 0.22, 0.45, 0.25, 0.02), skin, Vector3(0, tall * 0.45, 0), Vector3(-0.4, 1, 0), Vector3(1, 1, 0.2)))
+	root.add_child(mi(sph(10), std("101010", 0.5, 0.2), Vector3(len * 0.33, tall * 0.1, 0.2), Vector3.UP, Vector3.ONE * 0.13))
+	root.add_child(mi(sph(8), std("ffffff", 0.0, 0.2, "ffffff", 0.6), Vector3(len * 0.35, tall * 0.14, 0.27), Vector3.UP, Vector3.ONE * 0.05))
+	root.rotation = Vector3(-1.1, 0, 0.35)
+	R.add_child(root)
+	return R
+
+
 func armour(slot: String, col: String, t: int) -> Node3D:
 	var R := Node3D.new()
 	var m := std(col, 0.95, 0.3, col, 0.08 if t < 4 else 0.25)
@@ -1024,8 +1099,30 @@ func item(id: String) -> Node3D:
 			R.add_child(root)
 			return R
 		return tool_sword(col, int(I["tier"]))
+	if k == "ranged" and I.get("magic", false):
+		return tool_staff(col, int(I["tier"]))
 	if k == "ranged":
 		return tool_ranged(col, int(I["tier"]))
+	if I.get("fish", false):
+		return fish_body(col, I["c2"], id)
+	if k == "rod":
+		return tool_rod(col)
+	if k == "tome":
+		return tome(col, int(I["tier"]))
+	if id == "blast_charge":
+		for i in 3:
+			R.add_child(mi(cyl(0.2, 0.2, 1.2, 14), std("c83a2a", 0.2, 0.6), Vector3(-0.38 + i * 0.38, -0.1, 0)))
+		R.add_child(mi(torus(0.62, 0.72), std("3a3028", 0.6, 0.5), Vector3(0, -0.1, 0), Vector3(0, 0, 1), Vector3(1, 1, 0.5)))
+		R.add_child(mi(cyl(0.03, 0.03, 0.5, 6), std("c0a070", 0.0, 0.8), Vector3(0.1, 0.65, 0), Vector3(0.4, 1, 0)))
+		flame(R, Vector3(0.25, 0.92, 0), 0.32)
+		R.rotation = Vector3(0.2, 0.3, 0)
+		return R
+	if id == "fire_flask":
+		R.add_child(mi(sph(24), gem_mat("ffd060", "ff6a1a", 2.2, 0.05, 0.1), Vector3(0, -0.3, 0), Vector3.UP, Vector3.ONE * 1.1))
+		R.add_child(mi(cyl(0.16, 0.2, 0.5, 12), gem_mat("e8f4ff", "8aa0b0", 0.2, 0.05, 0.0), Vector3(0, 0.45, 0)))
+		R.add_child(mi(cyl(0.03, 0.03, 0.4, 6), std("e8e0c8", 0.0, 0.8), Vector3(0, 0.85, 0)))
+		flame(R, Vector3(0, 1.05, 0), 0.3)
+		return R
 	if k in ["helm", "chest", "boots"]:
 		return armour(k, col, int(I["tier"]))
 	if k == "lantern":

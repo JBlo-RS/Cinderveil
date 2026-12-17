@@ -64,6 +64,16 @@ class Shot:
 	var hit := {}
 
 
+class Minion:
+	var p := Vector2.ZERO
+	var life := 60.0
+	var cd := 0.0
+	var dmg := 1.0
+	var col := Color.WHITE
+	var t := 0.0
+	var idx := 0
+
+
 class Drop:
 	var p := Vector2.ZERO
 	var v := Vector2.ZERO
@@ -117,6 +127,11 @@ var still_t := 0.0 # seconds standing still (Still Hunter)
 var rush_t := 0.0 # speed boost after breaking a wall (Rockfall Run)
 var fury := 0 # Rising Fury stacks
 var fury_t := 0.0
+var mana := 100.0
+var minions: Array = []
+var fish := {} # fishing state; empty when not fishing
+var blast_rush_t := 0.0 # Adrenaline
+var fishfed_t := 0.0 # Fish Feast
 var dash_v := Vector2.ZERO
 var potion_cd := 0.0
 var dead_t := 0.0
@@ -275,6 +290,7 @@ func _process(delta: float) -> void:
 		_player(dt, st)
 	_mobs(dt)
 	_shots(dt)
+	_minions(dt, st)
 	_hazards(dt)
 	_drops(dt)
 	_fx(dt)
@@ -415,6 +431,10 @@ func _player(dt: float, st: Dictionary) -> void:
 	potion_cd = maxf(0.0, potion_cd - dt)
 	deny_t = maxf(0.0, deny_t - dt)
 	rush_t = maxf(0.0, rush_t - dt)
+	blast_rush_t = maxf(0.0, blast_rush_t - dt)
+	fishfed_t = maxf(0.0, fishfed_t - dt)
+	mana = minf(float(st["maxmana"]), mana + float(st["manareg"]) * dt)
+	_fishing(dt, st)
 	fury_t = maxf(0.0, fury_t - dt)
 	if fury_t <= 0.0:
 		fury = 0
@@ -445,7 +465,7 @@ func _player(dt: float, st: Dictionary) -> void:
 		spd *= 0.85
 	var gnd: Dictionary = D.GROUNDS[world.ground(floori(pp.x / TS), floori(pp.y / TS))]
 	if gnd["id"] == "water":
-		spd *= 0.6
+		spd *= 0.6 + 0.4 * minf(float(st.get("t_wade", 0.0)), 100.0) / 100.0
 	elif gnd["id"] == "ice":
 		spd *= 1.25
 	if dash_t > 0.0:
@@ -531,7 +551,7 @@ func _action(st: Dictionary) -> void:
 		_melee(st, (target.p - pp).normalized())
 		return
 	# 2. ranged weapon
-	if Game.s["eq"].get("ranged") != null and target and td < 9.0 and _los(pp, target.p):
+	if Game.s["eq"].get("ranged") != null and target and td < 9.0 and _los(pp, target.p) and _can_fire():
 		_fire(st, target)
 		return
 	# 3. mine what we face
@@ -565,7 +585,50 @@ func _melee(st: Dictionary, dir: Vector2) -> void:
 		shake = maxf(shake, 3.0)
 
 
+const SPELL_COST := 8.0
+
+
+func _can_fire() -> bool:
+	var it = Game.s["eq"].get("ranged")
+	return it != null and (not Game.item(it["id"]).get("magic", false) or mana >= SPELL_COST)
+
+
+func _cast(st: Dictionary, target: Mob) -> void:
+	var it = Game.s["eq"]["ranged"]
+	var I: Dictionary = Game.item(it["id"])
+	var tier := int(I.get("tier", 1))
+	var dir := (target.p - pp).normalized()
+	face = dir
+	swing_dir = dir
+	swing_kind = "ranged"
+	swing_t = 0.15
+	swing_cd = 0.5
+	mana -= SPELL_COST
+	var dmg: float = st["magic"]
+	if mana >= float(st["maxmana"]) * 0.8:
+		dmg *= 1.0 + float(st.get("t_overcharge", 0.0)) / 100.0
+	var casts := 2 if rng.randf() * 100.0 < float(st.get("t_echo", 0.0)) else 1
+	var angs := [-0.22, 0.0, 0.22] if tier >= 5 else [0.0]
+	for c in casts:
+		for a in angs:
+			var s := Shot.new()
+			var d2 := dir.rotated(a + c * 0.08)
+			s.p = pp + d2 * TS * 0.4
+			s.v = d2 * TS * 11.0
+			s.dmg = dmg
+			s.enemy = false
+			s.life = 1.0
+			s.r = 0.2
+			s.col = Color(I["c"]).lightened(0.35)
+			s.fx = {"kind": "magic", "splash": tier >= 3, "home": tier >= 7}
+			shots.append(s)
+	Sfx.play("shoot", 1.4, -4.0)
+
+
 func _fire(st: Dictionary, target: Mob) -> void:
+	if Game.item(Game.s["eq"]["ranged"]["id"]).get("magic", false):
+		_cast(st, target)
+		return
 	var dir := (target.p - pp).normalized()
 	face = dir
 	swing_dir = dir
@@ -654,6 +717,7 @@ func _break(c: Vector2i, B: Dictionary) -> void:
 			Game.add_xp("mining", 1.0 + int(B.get("ring", 0)) * 0.6)
 			if float(st.get("t_minerush", 0.0)) > 0.0:
 				rush_t = 3.0
+			hp = minf(float(st["maxhp"]), hp + float(st["maxhp"]) * float(st.get("t_mineheal", 0.0)) / 100.0)
 			if rng.randf() * 100.0 < float(st.get("t_relic", 0.0)):
 				var gem: String = D.GEMS[clampi(ring - 1, 0, D.GEMS.size() - 1)]["id"]
 				_spawn_drop(center, gem, 1)
@@ -692,7 +756,14 @@ func use_item() -> void:
 		return
 	var I: Dictionary = Game.item(it["id"])
 	var k: String = I["k"]
+	if not fish.is_empty():
+		_fish_tap()
+		return
 	match k:
+		"rod":
+			_start_fish(I)
+		"tome":
+			_summon(I)
 		"place":
 			if I.has("floor"):
 				var c := tile_of(pp + face * TS)
@@ -753,6 +824,8 @@ func use_item() -> void:
 				Game.s["buff"] = {"id": it["id"], "t": 600.0 * (1.0 + float(Game.stats().get("t_buffdur", 0.0)) / 100.0)}
 				hud.toast("%s: %s" % [I["n"], I["d"]], U.GOOD)
 			Game.add_xp("vitality", 3.0)
+			if str(it["id"]).begins_with("fish_") and float(stt.get("t_fishfeast", 0.0)) > 0.0:
+				fishfed_t = 120.0
 			_text(pp + Vector2(0, -TS), "+%d" % int(heal), U.GOOD)
 			_consume(i)
 			Sfx.play("eat")
@@ -761,14 +834,19 @@ func use_item() -> void:
 			_consume(i)
 			teleport(Vector2(0.5, 2.5) * TS)
 		"bomb":
-			_consume(i)
+			var bst := Game.stats()
+			if rng.randf() * 100.0 < float(bst.get("t_nobomb", 0.0)):
+				_text(pp + Vector2(0, -TS), "Spare fuse!", U.GOLD)
+			else:
+				_consume(i)
 			var h := Haz.new()
 			h.p = pp + face * TS * 2.2
-			h.r = 1.8
-			h.t = 1.1
+			h.r = float(I.get("blast", 1.8)) * (1.0 + float(bst.get("t_radius", 0.0)) / 100.0)
+			h.t = 1.1 * (1.0 - minf(float(bst.get("t_fuse", 0.0)), 60.0) / 100.0)
 			h.kind = "bomb"
-			h.dmg = Game.stats()["melee"] * 4.0 * (1.0 + float(Game.stats().get("t_bomb", 0.0)) / 100.0)
-			h.col = Color("ff8a3a")
+			h.dmg = 12.0 * pow(1.9, maxi(Game.pick_tier(), 1)) * float(I.get("mult", 4.0)) * (1.0 + float(bst["explp"]) / 100.0)
+			h.col = Color(I["c"])
+			h.a = 1.0 if I.get("fire", false) else 0.0
 			hazards.append(h)
 		_:
 			if Game.eq_slot_for(it["id"]) != "":
@@ -824,6 +902,9 @@ func teleport(to: Vector2) -> void:
 		boss = null
 	Sfx.play("teleport")
 	_burst(pp, Color("ffb060"), 20)
+	fish = {}
+	for mn: Minion in minions:
+		mn.p = pp
 
 
 func dodge() -> void:
@@ -850,6 +931,11 @@ func hurt(dmg: float, from: Vector2) -> void:
 		real *= 1.0 - minf(float(st.get("t_bossres", 0.0)), 60.0) / 100.0
 	if hp < float(st["maxhp"]) * 0.3:
 		real *= 1.0 - minf(float(st.get("t_bulwark", 0.0)), 60.0) / 100.0
+	real *= 1.0 - minf(float(st.get("t_minguard", 0.0)) * minions.size(), 40.0) / 100.0
+	var shield := minf(real * minf(float(st.get("t_manashield", 0.0)), 60.0) / 100.0, mana)
+	if shield > 0.0:
+		mana -= shield
+		real -= shield
 	hp -= real
 	iframe = 0.55
 	shake = maxf(shake, 7.0)
@@ -1264,6 +1350,25 @@ func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) ->
 		mult += float(st.get("t_movedmg", 0.0)) / 100.0
 	if float(Game.s.get("food", 100.0)) >= 60.0:
 		mult += float(st.get("t_fed", 0.0)) / 100.0
+	mult += float(st.get("t_pack", 0.0)) * minions.size() / 100.0
+	if fishfed_t > 0.0:
+		mult += float(st.get("t_fishfeast", 0.0)) / 100.0
+	if kind == "melee" and blast_rush_t > 0.0:
+		mult += float(st.get("t_blastrush", 0.0)) / 100.0
+	if kind == "blast" and m.boss:
+		mult += float(st.get("t_blastboss", 0.0)) / 100.0
+	if kind == "magic":
+		if rng.randf() * 100.0 < float(st.get("t_magcrit", 0.0)):
+			crit = true
+		if rng.randf() * 100.0 < float(st.get("t_siphon", 0.0)):
+			mana = minf(float(st["maxmana"]), mana + 10.0)
+	if kind == "minion":
+		Game.add_xp("summoning", 0.35)
+		if rng.randf() * 100.0 < float(st.get("t_minheal", 0.0)):
+			hp = minf(mhp, hp + mhp * 0.02)
+	if kind == "blast" and rng.randf() * 100.0 < float(st.get("t_afterburn", 0.0)):
+		m.burn = 3.0
+		m.dot = maxf(m.dot, dmg * 0.2)
 	if kind == "melee":
 		mult += fury * 0.02
 		if fury < int(st.get("t_fury", 0.0)):
@@ -1316,7 +1421,8 @@ func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) ->
 		else:
 			_kill(m)
 			mobs.erase(m)
-		Game.add_xp("ranged" if kind == "ranged" else "melee", float(m.def.get("xp", 3)) * (1.0 + m.pw) * (8.0 if m.boss else 1.0))
+		var skill: String = {"ranged": "ranged", "magic": "magic", "minion": "summoning", "blast": "explosives", "fire": "explosives"}.get(kind, "melee")
+		Game.add_xp(skill, float(m.def.get("xp", 3)) * (1.0 + m.pw) * (8.0 if m.boss else 1.0))
 
 
 func _kill(m: Mob) -> void:
@@ -1667,6 +1773,16 @@ func _shots(dt: float) -> void:
 	var dead := []
 	for s: Shot in shots:
 		s.life -= dt
+		if s.fx.get("home", false):
+			var best: Mob = null
+			var bd := TS * 6.0
+			for m: Mob in mobs:
+				var dd := (m.p - s.p).length()
+				if not m.hidden and dd < bd:
+					bd = dd
+					best = m
+			if best:
+				s.v = s.v.lerp((best.p - s.p).normalized() * s.v.length(), minf(1.0, dt * 6.0))
 		s.p += s.v * dt
 		if s.life <= 0.0 or world.solid(floori(s.p.x / TS), floori(s.p.y / TS)):
 			dead.append(s)
@@ -1682,7 +1798,13 @@ func _shots(dt: float) -> void:
 					continue
 				if (m.p - s.p).length() < (m.r + s.r) * TS:
 					s.hit[m] = true
-					_hit_mob(m, s.dmg, st, s.v.normalized(), "ranged")
+					var kind: String = s.fx.get("kind", "ranged")
+					_hit_mob(m, s.dmg, st, s.v.normalized(), kind)
+					if s.fx.get("splash", false):
+						_burst(s.p, s.col, 8)
+						for o: Mob in mobs.duplicate():
+							if o != m and not o.hidden and (o.p - s.p).length() < TS * 1.3:
+								_hit_mob(o, s.dmg * 0.5, st, (o.p - s.p).normalized(), kind)
 					if s.pierce <= 0:
 						dead.append(s)
 						break
@@ -1710,6 +1832,18 @@ func _hazards(dt: float) -> void:
 					dead.append(h)
 			continue
 		h.life -= dt
+		if h.kind == "fire":
+			h.a -= dt
+			if rng.randf() < dt * 10.0:
+				_burst(h.p + Vector2(rng.randf_range(-1, 1), rng.randf_range(-1, 1)) * h.r * TS * 0.7, Color("ff8a2a"), 1)
+			if h.a <= 0.0:
+				h.a = 0.4
+				var fst := Game.stats()
+				for m: Mob in mobs.duplicate():
+					if not m.hidden and (m.p - h.p).length() < (h.r + m.r) * TS:
+						m.burn = 3.0
+						m.dot = maxf(m.dot, h.dmg)
+						_hit_mob(m, h.dmg, fst, Vector2.ZERO, "fire")
 		if h.kind == "pool" and (pp - h.p).length() < h.r * TS and dash_t <= 0.0:
 			hurt(h.dmg, Vector2.ZERO)
 		if h.life <= 0.0:
@@ -1734,9 +1868,24 @@ func _explode(h: Haz) -> void:
 			if B["kind"] in ["wall", "ore"] and int(B["tier"]) <= tier:
 				_break(cell, B)
 	var st := Game.stats()
+	var hits := 0
 	for m: Mob in mobs.duplicate():
 		if (m.p - h.p).length() < (h.r + m.r) * TS:
-			_hit_mob(m, h.dmg, st, (m.p - h.p).normalized(), "melee")
+			_hit_mob(m, h.dmg, st, (m.p - h.p).normalized(), "blast")
+			hits += 1
+	Game.add_xp("explosives", 2.0 + float(world.ring_at(c.x, c.y)) * 0.8 + hits)
+	if float(st.get("t_blastrush", 0.0)) > 0.0:
+		blast_rush_t = 4.0
+	if h.a > 0.0 or rng.randf() * 100.0 < float(st.get("t_napalm", 0.0)):
+		var f := Haz.new()
+		f.p = h.p
+		f.r = h.r * 0.8
+		f.t = 0.0
+		f.life = 5.0
+		f.kind = "fire"
+		f.dmg = h.dmg * 0.12
+		f.col = Color("ff6a1a")
+		hazards.append(f)
 
 
 # ---------------- drops ----------------
@@ -1895,8 +2044,40 @@ func _draw_ents() -> void:
 			_draw_player(ci)
 		else:
 			_draw_mob(ci, e[1])
+	# familiars
+	var gl := ART.glow()
+	for mn: Minion in minions:
+		var bob := roundf(sin(mn.t * 5.0) * 2.0) * D.PIX
+		var fp := (mn.p / D.PIX).round() * D.PIX + Vector2(0, bob)
+		ci.draw_texture_rect(gl, Rect2(fp - Vector2(30, 30), Vector2(60, 60)), false, Color(mn.col, 0.35))
+		var mt := ART.minion(mn.col)
+		var a := 1.0 if mn.life > 3.0 or fmod(mn.life, 0.3) < 0.15 else 0.35
+		ci.draw_texture_rect(mt, Rect2(fp - Vector2(mt.get_width(), mt.get_height()) * D.PIX * 0.5, Vector2(mt.get_width(), mt.get_height()) * D.PIX), false, Color(1, 1, 1, a))
+	# fishing line and bobber
+	if not fish.is_empty():
+		var bp: Vector2 = fish["p"]
+		var dip := 0.0
+		if fish["st"] == "bite":
+			dip = 6.0 if fmod(t_total * 8.0, 2.0) < 1.0 else 0.0
+		else:
+			dip = roundf(sin(t_total * 3.0) * 1.0) * D.PIX
+		var hand := pp + Vector2(face.x * 12.0, -30.0)
+		var tip := hand + Vector2(face.x * 30.0 if absf(face.x) > 0.2 else 14.0, -20.0)
+		ci.draw_line(hand, tip, Color(Game.item(fish["rod"])["c"]), 4.0)
+		var steps := 10
+		var prev := tip
+		for si in range(1, steps + 1):
+			var k := float(si) / steps
+			var q := tip.lerp(bp + Vector2(0, dip), k) + Vector2(0, sin(k * PI) * 18.0)
+			ci.draw_line(prev, q, Color(0.9, 0.9, 0.85, 0.8), 2.0)
+			prev = q
+		var P := D.PIX
+		var bq := ((bp + Vector2(0, dip)) / P).round() * P
+		ci.draw_rect(Rect2(bq - Vector2(P * 3, P * 2), Vector2(P * 6, P * 4)), U.OUT)
+		ci.draw_rect(Rect2(bq - Vector2(P * 2, P), Vector2(P * 4, P)), Color("e9473f"))
+		ci.draw_rect(Rect2(bq - Vector2(P * 2, 0), Vector2(P * 4, P)), Color("f6ead6"))
 	# shots
-	var g := ART.glow()
+	var g := gl
 	for s: Shot in shots:
 		var rr: float = s.r * TS
 		ci.draw_texture_rect(g, Rect2(s.p - Vector2(rr, rr) * 2.5, Vector2(rr, rr) * 5.0), false, Color(s.col, 0.45))
@@ -2031,3 +2212,199 @@ func _draw_fx() -> void:
 	for t in texts:
 		var a := clampf(t["life"] * 2.0, 0.0, 1.0)
 		U.text_c(ci, f, t["t"], t["p"].round(), 32 if t["big"] else 24, Color(t["c"], a), 6, Color(0.05, 0.02, 0.03, a))
+
+
+# ---------------- fishing ----------------
+
+func _start_fish(I: Dictionary) -> void:
+	var st := Game.stats()
+	for d in [1.4, 2.0, 2.7, 3.4]:
+		var c := tile_of(pp + face * TS * d)
+		if world.solid(c.x, c.y):
+			break
+		var g: String = D.GROUNDS[world.ground(c.x, c.y)]["id"]
+		if g in ["water", "lava", "ice"]:
+			if g == "lava" and not I.get("lava", false):
+				hud.toast("This rod would burn. Lava needs an Emberite Rod.", U.BAD)
+				return
+			var ring: int = world.ring_at(c.x, c.y)
+			if D.FISH[ring].is_empty():
+				hud.toast("Nothing lives in this water.", U.MUT)
+				return
+			var pw: float = float(st["fishing"]) + float(I["fishing"])
+			fish = {"st": "wait", "p": Vector2(c) * TS + Vector2(TS, TS) * 0.5, "ring": ring, "pow": pw, "rod": I["id"],
+				"t": rng.randf_range(3.0, 8.0) / (1.0 + pw / 100.0 + float(st.get("t_bite", 0.0)) / 100.0)}
+			Sfx.play("swing", 0.8, -4.0)
+			return
+	hud.toast("Face some water to fish.", U.MUT)
+
+
+func _fishing(dt: float, st: Dictionary) -> void:
+	if fish.is_empty():
+		return
+	if move.length() > 0.3 or dead_t > 0.0:
+		fish = {}
+		return
+	var sel = Game.selected()
+	if sel == null or sel["id"] != fish["rod"]:
+		fish = {}
+		return
+	fish["t"] = float(fish["t"]) - dt
+	match fish["st"]:
+		"wait":
+			if float(fish["t"]) <= 0.0:
+				fish["st"] = "bite"
+				fish["t"] = 1.3
+				Sfx.play("hit", 1.6, -2.0)
+				Sfx.vibrate(30)
+				_text(fish["p"] + Vector2(0, -TS * 0.6), "!", U.GOLD, true)
+		"bite":
+			if float(fish["t"]) <= 0.0:
+				fish["st"] = "wait"
+				fish["t"] = rng.randf_range(3.0, 7.0) / (1.0 + float(fish["pow"]) / 100.0)
+				hud.toast("It got away.", U.MUT)
+		"reel":
+			var n: float = float(fish["n"]) + float(fish["dir"]) * float(fish["spd"]) * dt
+			if n > 1.0 or n < 0.0:
+				fish["dir"] = -float(fish["dir"])
+				n = clampf(n, 0.0, 1.0)
+			fish["n"] = n
+			if float(fish["t"]) <= 0.0:
+				_fish_lost()
+
+
+func _fish_tap() -> void:
+	match fish["st"]:
+		"wait":
+			fish = {}
+		"bite":
+			var st := Game.stats()
+			var pw: float = fish["pow"]
+			var catch := _fish_roll(st, pw)
+			fish["catch"] = catch
+			fish["st"] = "reel"
+			fish["t"] = 9.0
+			fish["n"] = 0.0
+			fish["dir"] = 1.0
+			fish["hits"] = 0
+			fish["miss"] = 0
+			fish["w"] = clampf(0.16 * (1.0 + float(st.get("t_zone", 0.0)) / 100.0) + pw * 0.0012, 0.12, 0.45)
+			fish["spd"] = 0.8 + (0.55 if catch[2] else 0.0) + int(fish["ring"]) * 0.06
+			fish["zone"] = rng.randf_range(0.2, 0.8)
+		"reel":
+			if absf(float(fish["n"]) - float(fish["zone"])) <= float(fish["w"]) * 0.5:
+				fish["hits"] = int(fish["hits"]) + 1
+				Sfx.play("pickup", 1.0 + int(fish["hits"]) * 0.15)
+				if int(fish["hits"]) >= 3:
+					_fish_land()
+					return
+				fish["zone"] = rng.randf_range(0.15, 0.85)
+				fish["spd"] = float(fish["spd"]) * 1.1
+			else:
+				fish["miss"] = int(fish["miss"]) + 1
+				Sfx.play("denied")
+				if int(fish["miss"]) >= 3:
+					_fish_lost()
+
+
+## Returns [item id, count, rare].
+func _fish_roll(st: Dictionary, pw: float) -> Array:
+	var ring: int = fish["ring"]
+	var r := rng.randf() * 100.0
+	var treasure := 3.0 + float(st.get("t_treasure", 0.0)) + pw * 0.04
+	var junk := maxf(4.0, 18.0 - pw * 0.15)
+	if r < treasure:
+		var B: Dictionary = D.BIOMES[ring]
+		var opts := [[B["gem"], 1], [B["ore"] + "_ore", 4], [B["ore"] + "_bar", 2]]
+		var o: Array = opts[rng.randi() % opts.size()]
+		return [o[0], o[1], true]
+	if r < treasure + junk:
+		var j: Array = [["wood", 2], ["stone", 3], ["fiber", 2]][rng.randi() % 3]
+		return [j[0], j[1], false]
+	var rare := rng.randf() * 100.0 < 10.0 + pw * 0.2 + float(st.get("t_rarefish", 0.0))
+	var f: Array = D.FISH[ring][1 if rare else 0]
+	var n := 2 if rng.randf() * 100.0 < float(st.get("t_doublefish", 0.0)) else 1
+	return [f[0], n, rare]
+
+
+func _fish_land() -> void:
+	var c: Array = fish["catch"]
+	var ring: int = fish["ring"]
+	_spawn_drop(pp + face * TS * 0.6, c[0], int(c[1]))
+	var I: Dictionary = Game.item(c[0])
+	hud.toast("Caught: %s%s" % [I["n"], " x%d" % int(c[1]) if int(c[1]) > 1 else ""], U.GOLD if c[2] else U.GOOD)
+	Sfx.play("relic" if c[2] else "pickup")
+	_burst(fish["p"], Color("8ae0ff"), 12)
+	Game.add_xp("fishing", 4.0 + ring * 1.5 + (6.0 if c[2] else 0.0))
+	Game.stat_add("fished")
+	fish = {}
+
+
+func _fish_lost() -> void:
+	hud.toast("The fish slipped the hook.", U.MUT)
+	Sfx.play("denied")
+	fish = {}
+
+
+# ---------------- familiars ----------------
+
+func _summon(I: Dictionary) -> void:
+	var st := Game.stats()
+	var cost := 40.0 * (1.0 - minf(float(st.get("t_mincost", 0.0)), 60.0) / 100.0)
+	if mana < cost:
+		hud.toast("Not enough mana (%d needed)." % int(cost), U.BAD)
+		Sfx.play("denied")
+		return
+	mana -= cost
+	var n := 2 if rng.randf() * 100.0 < float(st.get("t_twin", 0.0)) else 1
+	for i in n:
+		if minions.size() >= 3:
+			minions.pop_front()
+		var mn := Minion.new()
+		mn.p = pp + face * TS * 0.8 + Vector2(i * 20.0, 0)
+		mn.dmg = float(I["minion"]) * (1.0 + float(st["minionp"]) / 100.0)
+		mn.life = 60.0 * (1.0 + float(st.get("t_mindur", 0.0)) / 100.0)
+		mn.col = Color(I["c"])
+		mn.idx = rng.randi() % 100
+		minions.append(mn)
+		_burst(mn.p, mn.col, 14)
+	Sfx.play("relic", 1.3, -4.0)
+	Game.add_xp("summoning", 1.0)
+	hud.toast("%s summoned%s" % [I["fam"], " twice!" if n > 1 else ""], Color(I["c"]))
+
+
+func _minions(dt: float, st: Dictionary) -> void:
+	var gone := []
+	for mn: Minion in minions:
+		mn.t += dt
+		mn.life -= dt
+		mn.cd -= dt
+		if mn.life <= 0.0 or dead_t > 0.0:
+			gone.append(mn)
+			_burst(mn.p, mn.col, 10)
+			continue
+		var tgt: Mob = null
+		var bd := TS * 7.0
+		for m: Mob in mobs:
+			if m.hidden or m.hp <= 0.0:
+				continue
+			var dd := (m.p - pp).length()
+			if dd < bd:
+				bd = dd
+				tgt = m
+		if tgt:
+			var to := tgt.p - mn.p
+			var reach := (tgt.r + 0.35) * TS
+			if to.length() > reach:
+				mn.p += to.normalized() * minf(to.length() - reach * 0.8, TS * 8.0 * dt)
+			elif mn.cd <= 0.0:
+				mn.cd = 0.8 / (1.0 + float(st.get("t_minspd", 0.0)) / 100.0)
+				_hit_mob(tgt, mn.dmg, st, to.normalized(), "minion")
+				mn.p -= to.normalized() * TS * 0.5
+				_burst(tgt.p, mn.col, 4)
+		else:
+			var a := mn.t * 1.6 + mn.idx
+			var goal := pp + Vector2(cos(a), sin(a) * 0.6) * TS * 1.2 + Vector2(0, -TS * 0.4)
+			mn.p = mn.p.lerp(goal, minf(1.0, dt * 4.0))
+	for mn in gone:
+		minions.erase(mn)

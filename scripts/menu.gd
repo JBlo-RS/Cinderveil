@@ -888,6 +888,14 @@ func _skill_bonus(sk: Dictionary, lv: int) -> String:
 			return "+%s%% armour" % U.fmt(v)
 		"t_extrameal":
 			return "+%s%% extra meals" % U.fmt(v)
+		"magicp":
+			return "+%s%% magic damage" % U.fmt(v)
+		"minionp":
+			return "+%s%% familiar damage" % U.fmt(v)
+		"explp":
+			return "+%s%% blast damage" % U.fmt(v)
+		"fishing":
+			return "+%s fishing power" % U.fmt(v)
 	return "+%s" % U.fmt(v)
 
 
@@ -895,7 +903,7 @@ func _skill_row(sk: Dictionary) -> Button:
 	var k: Dictionary = Game.s["sk"][sk["id"]]
 	var on: bool = sk["id"] == sk_sel
 	var b := Button.new()
-	b.custom_minimum_size = Vector2(0, 66)
+	b.custom_minimum_size = Vector2(0, 58)
 	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_stylebox_override("normal", U.slot_box(on))
 	b.add_theme_stylebox_override("hover", U.slot_box(on, true))
@@ -907,16 +915,16 @@ func _skill_row(sk: Dictionary) -> Button:
 		tal_sel = 0
 		_refresh())
 	var ic := _glyph(sk["i"], 36, U.AC)
-	ic.position = Vector2(12, 15)
+	ic.position = Vector2(12, 11)
 	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(ic)
 	var n := _lbl(sk["n"], 16, U.GOLD if on else U.INK, "bold")
-	n.position = Vector2(58, 8)
+	n.position = Vector2(58, 5)
 	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(n)
 	var l := _lbl("Lv %d" % int(k["lv"]), 16, U.INK, "bold")
 	l.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	l.position = Vector2(-74, 8)
+	l.position = Vector2(-74, 5)
 	l.size = Vector2(62, 24)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -925,14 +933,14 @@ func _skill_row(sk: Dictionary) -> Button:
 	var frac := 1.0 if lvl >= D.SKILL_CAP else float(k["xp"]) / Game.xp_need(lvl)
 	var bar := _xp_bar(frac)
 	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
-	bar.position = Vector2(58, 40)
+	bar.position = Vector2(58, 34)
 	bar.offset_right = -12
 	b.add_child(bar)
 	var pts := Game.talent_points(id)
 	if pts > 0:
 		var dot := _lbl("+%d" % pts, 16, U.GOLD, "bold")
 		dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-		dot.position = Vector2(-120, 8)
+		dot.position = Vector2(-120, 5)
 		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(dot)
 	return b

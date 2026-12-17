@@ -143,3 +143,47 @@ static func glow() -> Texture2D:
 	gt.height = 64
 	_c["_glow"] = gt
 	return gt
+
+
+## Familiar sprite: a small floating flame spirit, hand-placed pixels, tinted per tome.
+const MINION := [
+	"....o...",
+	"...oLo..",
+	"..oLCLo.",
+	".oLCCCLo",
+	".oCEhEDo",
+	".oCCCCDo",
+	"..oDCDo.",
+	"..oD.Do.",
+	"...o.o..",
+]
+
+
+static func minion(col: Color) -> Texture2D:
+	var key := "mn|" + col.to_html()
+	if _c.has(key):
+		return _c[key]
+	var img := Image.create(MINION[0].length(), MINION.size(), false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in MINION.size():
+		var row: String = MINION[y]
+		for x in row.length():
+			var ch := row[x]
+			var c := Color(0, 0, 0, 0)
+			match ch:
+				"o":
+					c = Color("1c1218")
+				"C":
+					c = col
+				"L":
+					c = col.lerp(Color(1, 0.97, 0.85), 0.45)
+				"D":
+					c = col.darkened(0.35)
+				"E":
+					c = Color("1a1016")
+				"h":
+					c = col.lerp(Color(1, 1, 1), 0.7)
+			img.set_pixel(x, y, c)
+	var t := ImageTexture.create_from_image(img)
+	_c[key] = t
+	return t
