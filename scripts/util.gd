@@ -2,6 +2,8 @@ extends RefCounted
 ## Shared look: palette, fonts, icons, baked 3D art, panel styles, number formatting.
 
 const ICONS = preload("res://scripts/icons_data.gd")
+const PFONT = preload("res://scripts/pixel_font.gd")
+const PICON = preload("res://scripts/pixel_icons.gd")
 
 const INK := Color("f6ead6")
 const MUT := Color("bba58a")
@@ -37,32 +39,49 @@ static var _grads := {}
 
 # ---------------- fonts ----------------
 
-## Pixel fonts: Pixelify Sans for text, Jersey 10 for big titles. No smoothing.
+## The game's bitmap font (see pixel_font.gd): "bold", "semi" and "display" use the
+## heavy weight, everything else the regular one.
 static func font(kind: String = "body") -> Font:
-	if _fonts.has(kind):
-		return _fonts[kind]
-	var path := "res://assets/fonts/Jersey10.ttf" if kind == "display" else "res://assets/fonts/PixelifySans.ttf"
-	var base: FontFile = load(path)
-	base.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
-	base.hinting = TextServer.HINTING_NONE
-	base.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
-	var fv := FontVariation.new()
-	fv.base_font = base
-	var ts := TextServerManager.get_primary_interface()
-	fv.opentype_features = {ts.name_to_tag("liga"): 0, ts.name_to_tag("clig"): 0, ts.name_to_tag("dlig"): 0}
-	if kind != "display":
-		var w := {"body": 500, "semi": 600, "bold": 700, "light": 400}
-		fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): w.get(kind, 500)}
-	else:
-		fv.spacing_glyph = 2
-	_fonts[kind] = fv
-	return fv
+	var bold := kind in ["bold", "semi", "display"]
+	var key := "bold" if bold else "reg"
+	if not _fonts.has(key):
+		_fonts[key] = PFONT.make(bold)
+	return _fonts[key]
+
+
+## Screen pixels per font pixel at a font size (fonts only scale by whole numbers).
+static func font_px(sz: int) -> float:
+	return maxf(1.0, floorf(sz / float(PFONT.FIXED)))
+
+
+## Theme for every control: pixel font, drop-shadowed text.
+static func theme() -> Theme:
+	if _tex.has("_theme"):
+		return _tex["_theme"]
+	var th := Theme.new()
+	th.default_font = font("body")
+	th.default_font_size = 16
+	for cls in ["Label", "Button", "LineEdit", "RichTextLabel", "CheckBox", "CheckButton", "OptionButton"]:
+		th.set_color("font_shadow_color", cls, Color(OUT, 0.85))
+		th.set_constant("shadow_offset_x", cls, 2)
+		th.set_constant("shadow_offset_y", cls, 2)
+		th.set_constant("shadow_outline_size", cls, 0)
+		th.set_constant("outline_size", cls, 0)
+	_tex["_theme"] = th
+	return th
 
 
 # ---------------- textures ----------------
 
 static func icon(name: String) -> Texture2D:
 	var n: String = GLYPHS.get(name, name)
+	if PICON.has(n) or PICON.has(name):
+		var pk := "px|" + (n if PICON.has(n) else name)
+		if not _icons.has(pk):
+			var im := PICON.make(n if PICON.has(n) else name)
+			im.resize(12 * PX, 12 * PX, Image.INTERPOLATE_NEAREST)
+			_icons[pk] = ImageTexture.create_from_image(im)
+		return _icons[pk]
 	if not ICONS.SVG.has(n):
 		n = "circle-dot"
 	if _icons.has(n):
@@ -168,6 +187,43 @@ static func frame_tex(fill: Color, border: Color, chamfer: int = 2, bevel: bool 
 	var tx := ImageTexture.create_from_image(img)
 	_grads[key] = tx
 	return tx
+
+
+## Inventory slot: a sunken well (dark top-left, lit lower-right lip). Gold rim when selected.
+static func slot_box(selected: bool, hover: bool = false, tint: Color = Color(0, 0, 0, 0)) -> StyleBoxTexture:
+	var key := "slot|%s|%s|%s" % [selected, hover, tint.to_html()]
+	if _grads.has(key):
+		return _grads[key]
+	var n := 12
+	var fill := Color("1d1512").lerp(Color(tint, 1.0), tint.a)
+	if hover:
+		fill = fill.lightened(0.06)
+	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0, 0, 0, 0))
+	for y in n:
+		for x in n:
+			var dx := mini(x, n - 1 - x)
+			var dy := mini(y, n - 1 - y)
+			if dx + dy < 1:
+				continue
+			var c := fill
+			if dx == 0 or dy == 0:
+				c = Color("3e2e24") if not selected else GOLD
+			elif selected and (dx == 1 or dy == 1):
+				c = GOLD.darkened(0.3)
+			elif x == 1 or y == 1:
+				c = Color("0c0807")
+			elif x == n - 2 or y == n - 2:
+				c = Color("4a382b")
+			img.set_pixel(x, y, c)
+	img.resize(n * PX, n * PX, Image.INTERPOLATE_NEAREST)
+	var sb := StyleBoxTexture.new()
+	sb.texture = ImageTexture.create_from_image(img)
+	for s in [SIDE_LEFT, SIDE_RIGHT, SIDE_TOP, SIDE_BOTTOM]:
+		sb.set_texture_margin(s, 3 * PX)
+		sb.set_content_margin(s, 2 * PX)
+	_grads[key] = sb
+	return sb
 
 
 static func pixbox(fill: Color, border: Color, chamfer: int = 2, pad: int = 12, bevel: bool = true, bw: int = 1) -> StyleBoxTexture:
@@ -303,7 +359,22 @@ static func ring(ci: CanvasItem, c: Vector2, r: float, col: Color, w: float = 2.
 
 
 static func draw_icon(ci: CanvasItem, name: String, c: Vector2, size: float, col: Color) -> void:
-	ci.draw_texture_rect(icon(name), Rect2((c - Vector2(size, size) * 0.5).round(), Vector2(size, size)), false, col)
+	var s := size
+	var m := col
+	if is_pixel_icon(name):
+		s = maxf(12.0, roundf(size / 12.0) * 12.0)
+		m = icon_mod(col)
+	ci.draw_texture_rect(icon(name), Rect2((c - Vector2(s, s) * 0.5).round(), Vector2(s, s)), false, m)
+
+
+static func is_pixel_icon(name: String) -> bool:
+	return PICON.has(GLYPHS.get(name, name)) or PICON.has(name)
+
+
+## Colour icons keep their own colours; a dark tint just dims them.
+static func icon_mod(col: Color) -> Color:
+	var v := 1.0 if col.get_luminance() > 0.45 else 0.55
+	return Color(v, v, v, col.a)
 
 
 ## Resource icon (baked 3D). s is roughly the icon's radius.
@@ -325,7 +396,11 @@ static func text_c(ci: CanvasItem, f: Font, t: String, center: Vector2, sz: int,
 	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 	var p := Vector2(center.x - w / 2.0, center.y + sz * 0.36).round()
 	if outline > 0:
-		ci.draw_string_outline(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, outline, ocol)
+		var s := font_px(sz)
+		ci.draw_string(f, p + Vector2(s, s), t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, ocol)
+		if outline >= 8:
+			ci.draw_string(f, p + Vector2(0, s), t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, ocol)
+			ci.draw_string(f, p + Vector2(s, 0), t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, ocol)
 	ci.draw_string(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
 
 
@@ -333,7 +408,8 @@ static func text_c(ci: CanvasItem, f: Font, t: String, center: Vector2, sz: int,
 static func text_r(ci: CanvasItem, f: Font, t: String, end: Vector2, sz: int, col: Color) -> void:
 	var w := f.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz).x
 	var p := Vector2(end.x - w, end.y).round()
-	ci.draw_string_outline(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, 5, OUT)
+	var s := font_px(sz)
+	ci.draw_string(f, p + Vector2(s, s), t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, OUT)
 	ci.draw_string(f, p, t, HORIZONTAL_ALIGNMENT_LEFT, -1, sz, col)
 
 

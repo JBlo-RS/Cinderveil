@@ -24,6 +24,7 @@ var no_save := false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	changed.connect(func(): _dirty = true)
+	get_tree().root.theme = preload("res://scripts/util.gd").theme()
 	if not load_game():
 		new_game(randi() % 1000000 + 1)
 

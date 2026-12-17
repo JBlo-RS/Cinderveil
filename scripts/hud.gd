@@ -330,7 +330,7 @@ func _draw_hud() -> void:
 	for i in Game.HOT:
 		var r := hot_rect(i)
 		var sel := i == int(Game.s["sel"])
-		g.draw_style_box(U.pixbox(Color(U.PANEL2, 0.92), U.GOLD if sel else U.LINE, 1, 0, not sel, 2 if sel else 1), r)
+		g.draw_style_box(U.slot_box(sel), r)
 		var it = Game.s["inv"][i]
 		if it != null:
 			_item_icon(it, r.grow(-9))
@@ -351,7 +351,7 @@ func _draw_hud() -> void:
 				near_enemy = true
 				break
 		var tool_id = Game.s["eq"].get("sword" if near_enemy and Game.s["eq"].get("sword") != null else "pick")
-		_round_btn(act_c(), 86, "sword" if near_enemy else "pickaxe", Color("c0742e"), press_fx.has("act") or play.action_held, "", tool_id["id"] if tool_id != null else "")
+		_round_btn(act_c(), 86, "sword" if near_enemy else "pickaxe", Color(0.2, 0.14, 0.11, 0.88), press_fx.has("act") or play.action_held, "", tool_id["id"] if tool_id != null else "")
 		var sel = Game.selected()
 		_round_btn(use_c(), 52, "hand", Color(0.16, 0.11, 0.09, 0.85), press_fx.has("use"), "", sel["id"] if sel != null else "")
 		var dc: float = play.dash_cd
@@ -391,9 +391,9 @@ func _draw_hud() -> void:
 	if not ban.is_empty():
 		var a := clampf(minf(ban["life"], 3.2 - ban["life"]) * 3.0, 0.0, 1.0)
 		var df := U.font("display")
-		U.text_c(g, df, ban["t"], Vector2(sz.x * 0.5, sz.y * 0.32), 44, Color(U.INK, a), 8, Color(0, 0, 0, 0.6 * a))
+		U.text_c(g, df, ban["t"], Vector2(sz.x * 0.5, sz.y * 0.3), 28, Color(U.INK, a), 8, Color(U.OUT, 0.9 * a))
 		if ban["s"] != "":
-			U.text_c(g, fb, ban["s"], Vector2(sz.x * 0.5, sz.y * 0.32 + 48), 22, Color(U.GOLD, a), 6, Color(0, 0, 0, 0.6 * a))
+			U.text_c(g, fb, ban["s"], Vector2(sz.x * 0.5, sz.y * 0.3 + 38), 16, Color(U.GOLD, a), 6, Color(U.OUT, 0.9 * a))
 	# joystick
 	if joy_id != -1:
 		var jt := U.disc_tex(Color(0.1, 0.07, 0.06, 0.45), 26)
@@ -475,7 +475,7 @@ func _seg_bar(at: Vector2, w: float, frac: float, col: Color, ic: String, label:
 	g.draw_style_box(U.pixbox(Color("3a2a20"), Color("8a6446"), 1, 0, true, 1), bd)
 	U.draw_icon(g, ic, bd.get_center(), 21, col.lightened(0.25))
 	if label != "":
-		U.text_c(g, U.font("bold"), label, box.get_center() + Vector2(6, 0), 18, U.INK, 5, U.OUT)
+		U.text_c(g, U.font("body"), label, box.get_center() + Vector2(6, 0), 14, U.INK, 5, U.OUT)
 
 
 func _pill(c: Vector2, label: String) -> void:

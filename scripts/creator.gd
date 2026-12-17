@@ -243,7 +243,7 @@ func _process(dt: float) -> void:
 
 func _bg_draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color("0d0908"))
-	U.text_c(self, U.font("display"), "Create your character", Vector2(size.x * 0.5, 38), 44, Color("ffe2c0"), 8, U.OUT)
+	U.text_c(self, U.font("display"), "Create your character", Vector2(size.x * 0.5, 36), 28, Color("ffe2c0"), 8, U.OUT)
 
 
 func _draw_preview() -> void:
@@ -255,8 +255,7 @@ func _draw_preview() -> void:
 	if gt:
 		var x := 0.0
 		while x < s.x:
-			preview.draw_texture_rect(gt, Rect2(Vector2(x, floor_y - 48), Vector2(48, 48)), false, Color(0.75, 0.7, 0.68))
-			preview.draw_texture_rect(gt, Rect2(Vector2(x, floor_y), Vector2(48, 30)), false, Color(0.5, 0.45, 0.45))
+			preview.draw_texture_rect(gt, Rect2(Vector2(x, floor_y - 18), Vector2(48, 48)), false, Color(0.75, 0.7, 0.68))
 			x += 48.0
 	var dirs := ["down", "side", "up", "side"]
 	var di := int(t / 1.6) % 4

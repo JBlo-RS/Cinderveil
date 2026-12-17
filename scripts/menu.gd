@@ -12,7 +12,7 @@ const TABS := [["bag", "Bag", "backpack"], ["craft", "Craft", "hammer"], ["heart
 
 var play
 var root: Control
-var rail: VBoxContainer
+var rail: HBoxContainer
 var body: Control
 var dlg: Control
 var tab := "bag"
@@ -37,7 +37,7 @@ func _ready() -> void:
 	root.visible = false
 	add_child(root)
 	var dim := ColorRect.new()
-	dim.color = Color(0.01, 0.015, 0.03, 0.82)
+	dim.color = Color(0.03, 0.02, 0.02, 0.93)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.add_child(dim)
 	var m := MarginContainer.new()
@@ -45,12 +45,12 @@ func _ready() -> void:
 	for k in ["left", "right", "top", "bottom"]:
 		m.add_theme_constant_override("margin_" + k, 18)
 	root.add_child(m)
-	var hb := HBoxContainer.new()
-	hb.add_theme_constant_override("separation", 14)
+	var hb := VBoxContainer.new()
+	hb.add_theme_constant_override("separation", -3)
 	m.add_child(hb)
-	rail = VBoxContainer.new()
-	rail.add_theme_constant_override("separation", 6)
-	rail.custom_minimum_size = Vector2(118, 0)
+	rail = HBoxContainer.new()
+	rail.add_theme_constant_override("separation", 4)
+	rail.custom_minimum_size = Vector2(0, 66)
 	hb.add_child(rail)
 	var pan := PanelContainer.new()
 	pan.add_theme_stylebox_override("panel", U.glass(26, 16))
@@ -85,6 +85,8 @@ func _refresh() -> void:
 
 func _pause(on: bool) -> void:
 	get_tree().paused = on
+	if play and play.hud:
+		play.hud.visible = not (on and root.visible)
 	if not on:
 		Game.save_game()
 
@@ -166,6 +168,14 @@ func _btn(t: String, cb: Callable, col: Color = U.AC, enabled: bool = true, minw
 	return b
 
 
+## Tab: pixel frame open at the bottom so the active one joins the panel below.
+func _tab_box(fill: Color, edge: Color) -> StyleBoxTexture:
+	var sb := U.pixbox(fill, edge, 2, 0, true, 2)
+	sb.texture_margin_bottom = 3
+	sb.region_rect = Rect2(0, 0, 36, 33)
+	return sb
+
+
 func _scroll_pos() -> float:
 	var s := body.find_children("*", "ScrollContainer", true, false)
 	var t := 0.0
@@ -203,7 +213,11 @@ func _glyph(name: String, s: float = 26.0, col: Color = U.INK) -> TextureRect:
 	tr.texture = U.icon(name)
 	tr.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tr.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	if U.is_pixel_icon(name):
+		s = maxf(12.0, roundf(s / 12.0) * 12.0)
+		col = U.icon_mod(col)
 	tr.custom_minimum_size = Vector2(s, s)
+	tr.size = Vector2(s, s)
 	tr.modulate = col
 	return tr
 
@@ -243,27 +257,25 @@ func _cost_row(cost: Dictionary, have_check: bool = true) -> HFlowContainer:
 
 func _build() -> void:
 	_clear(rail)
+	var pad := Control.new()
+	pad.custom_minimum_size = Vector2(14, 0)
+	rail.add_child(pad)
 	for t in TABS:
-		var on: bool = t[0] == tab
+		var on: bool = t[0] == tab or (tab == "travel" and t[0] == "map")
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(118, 78)
-		b.add_theme_stylebox_override("normal", U.box(Color(U.AC, 0.2) if on else Color(1, 1, 1, 0.04), U.AC if on else Color(1, 1, 1, 0.06), 18, 2, 6))
-		b.add_theme_stylebox_override("hover", U.box(Color(U.AC, 0.25) if on else Color(1, 1, 1, 0.07), U.AC if on else Color(1, 1, 1, 0.1), 18, 2, 6))
-		b.add_theme_stylebox_override("pressed", U.box(Color(U.AC, 0.3), U.AC, 18, 2, 6))
+		b.custom_minimum_size = Vector2(72, 66 if on else 60)
+		b.size_flags_vertical = Control.SIZE_SHRINK_END
+		b.tooltip_text = t[1]
+		var fill := U.PANEL if on else Color("17100d")
+		var edge := U.GOLD.darkened(0.25) if on else U.LINE.darkened(0.2)
+		b.add_theme_stylebox_override("normal", _tab_box(fill, edge))
+		b.add_theme_stylebox_override("hover", _tab_box(fill.lightened(0.06), edge.lightened(0.15)))
+		b.add_theme_stylebox_override("pressed", _tab_box(fill.lightened(0.08), U.GOLD))
 		b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
-		var v := VBoxContainer.new()
-		v.alignment = BoxContainer.ALIGNMENT_CENTER
-		v.set_anchors_preset(Control.PRESET_FULL_RECT)
-		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		var gl := _glyph(t[2], 28, U.AC if on else U.INK)
-		gl.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		var gl := _glyph(t[2], 36, U.INK if on else U.DIM)
+		gl.position = Vector2(18, 15 if on else 12)
 		gl.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(gl)
-		var l := _lbl(t[1], 16, U.INK if on else U.MUT, "semi")
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		v.add_child(l)
-		b.add_child(v)
+		b.add_child(gl)
 		var tid: String = t[0]
 		b.pressed.connect(func():
 			Sfx.play("ui")
@@ -273,12 +285,33 @@ func _build() -> void:
 			sel = -1
 			_build())
 		rail.add_child(b)
-	var sp := Control.new()
-	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	rail.add_child(sp)
-	var x := _btn("Close", close, Color(1, 1, 1, 0.1))
-	x.custom_minimum_size = Vector2(118, 64)
+	var title := ""
+	for t in TABS:
+		if t[0] == tab:
+			title = t[1]
+	if tab == "travel":
+		title = "Waystones"
+	var tl := _lbl(title, 28, U.GOLD, "bold")
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	rail.add_child(tl)
+	var x := Button.new()
+	x.custom_minimum_size = Vector2(60, 60)
+	x.size_flags_vertical = Control.SIZE_SHRINK_END
+	x.add_theme_stylebox_override("normal", U.pixbox(Color("6a2a22"), Color("a04a3a"), 1, 0))
+	x.add_theme_stylebox_override("hover", U.pixbox(Color("7a3228"), Color("c05a44"), 1, 0))
+	x.add_theme_stylebox_override("pressed", U.pixbox(Color("5a2018"), Color("a04a3a"), 1, 0))
+	x.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
+	var xg := _glyph("x", 24, U.INK)
+	xg.position = Vector2(18, 18)
+	xg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	x.add_child(xg)
+	x.pressed.connect(close)
 	rail.add_child(x)
+	var pad2 := Control.new()
+	pad2.custom_minimum_size = Vector2(10, 0)
+	rail.add_child(pad2)
 	_clear(body)
 	var c: Control
 	match tab:
@@ -318,26 +351,25 @@ func _title(t: String, sub: String = "") -> VBoxContainer:
 func _slot(it, selected: bool, cb: Callable, size: float = 80.0, hot: bool = false) -> Button:
 	var b := Button.new()
 	b.custom_minimum_size = Vector2(size, size)
-	var bg := Color(1, 1, 1, 0.05) if not hot else Color(U.AC, 0.08)
-	b.add_theme_stylebox_override("normal", U.box(bg, U.AC if selected else Color(1, 1, 1, 0.08), 14, 3 if selected else 2, 4))
-	b.add_theme_stylebox_override("hover", U.box(bg.lightened(0.05), U.AC if selected else Color(1, 1, 1, 0.15), 14, 3 if selected else 2, 4))
-	b.add_theme_stylebox_override("pressed", U.box(Color(U.AC, 0.2), U.AC, 14, 3, 4))
+	var tint := Color(U.AC, 0.12) if hot else Color(0, 0, 0, 0)
+	b.add_theme_stylebox_override("normal", U.slot_box(selected, false, tint))
+	b.add_theme_stylebox_override("hover", U.slot_box(selected, true, tint))
+	b.add_theme_stylebox_override("pressed", U.slot_box(true, true, tint))
 	b.add_theme_stylebox_override("focus", StyleBoxEmpty.new())
 	if it != null:
-		var ic := _icon(it["id"], size - 14)
-		ic.position = Vector2(7, 5)
+		var is_ := floorf((size - 12.0) / 16.0) * 16.0
+		var ic := _icon(it["id"], is_)
+		ic.position = Vector2((size - is_) * 0.5, (size - is_) * 0.5 - 2.0).round()
 		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(ic)
 		if int(it["n"]) > 1:
-			var l := _lbl(U.fmt(it["n"]), 17, U.INK, "bold")
-			l.add_theme_constant_override("outline_size", 5)
-			l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.8))
-			l.position = Vector2(6, size - 26)
+			var l := _lbl(U.fmt(it["n"]), 14, U.INK, "bold")
+			l.position = Vector2(8, size - 28)
 			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(l)
 		if int(it.get("lv", 0)) > 0:
-			var l2 := _lbl("+%d" % int(it["lv"]), 15, U.GOLD, "bold")
-			l2.position = Vector2(size - 30, 2)
+			var l2 := _lbl("+%d" % int(it["lv"]), 14, U.GOLD, "bold")
+			l2.position = Vector2(size - 34, 4)
 			l2.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			b.add_child(l2)
 	b.button_down.connect(func(): press_scroll[b] = _scroll_pos())
@@ -356,17 +388,17 @@ func _bag() -> Control:
 	var chest_cell = ctx.get("chest")
 	var left := VBoxContainer.new()
 	left.add_theme_constant_override("separation", 8)
-	left.add_child(_lbl("Bag  ·  first row is your hotbar", 18, U.MUT, "semi"))
+	left.add_child(_lbl("Inventory  ·  top row is your hotbar", 16, U.MUT, "body"))
 	var grid := GridContainer.new()
 	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 6)
+	grid.add_theme_constant_override("h_separation", 4)
 	grid.add_theme_constant_override("v_separation", 6)
 	for i in Game.INV:
 		var idx := i
-		grid.add_child(_slot(inv[i], sel == i, func(): _bag_tap(idx), 80.0, i < Game.HOT))
+		grid.add_child(_slot(inv[i], sel == i, func(): _bag_tap(idx), 72.0, i < Game.HOT))
 	left.add_child(_scroll(grid))
 	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.custom_minimum_size.x = 6 * 86
+	left.custom_minimum_size.x = 6 * 76 + 8
 	hb.add_child(left)
 	if chest_cell != null:
 		var m: Dictionary = Game.world.meta.get(chest_cell, {})
@@ -409,22 +441,53 @@ func _bag() -> Control:
 	var eqv := VBoxContainer.new()
 	eqv.add_theme_constant_override("separation", 6)
 	eqv.add_child(_lbl("Gear", 18, U.MUT, "semi"))
-	var eg := GridContainer.new()
-	eg.columns = 3
-	eg.add_theme_constant_override("h_separation", 6)
-	eg.add_theme_constant_override("v_separation", 6)
+	# armour on the left, tools on the right, the character in the middle
 	var names := {"pick": "Pick", "sword": "Melee", "ranged": "Ranged", "helm": "Head", "chest": "Body", "boots": "Feet", "lantern": "Lantern", "charm1": "Charm", "charm2": "Charm"}
-	for k in Game.EQ_SLOTS.size():
-		var slot: String = Game.EQ_SLOTS[k]
-		var v := VBoxContainer.new()
-		v.add_theme_constant_override("separation", 0)
-		var ki := k
-		v.add_child(_slot(Game.s["eq"].get(slot), sel == -100 - ki, func(): _eq_tap(ki), 76.0))
-		var l := _lbl(names[slot], 14, U.DIM, "semi")
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		v.add_child(l)
-		eg.add_child(v)
-	eqv.add_child(eg)
+	var eq_slot := func(slot: String) -> Control:
+		var k := Game.EQ_SLOTS.find(slot)
+		var s := _slot(Game.s["eq"].get(slot), sel == -100 - k, func(): _eq_tap(k), 66.0)
+		s.tooltip_text = names[slot]
+		if Game.s["eq"].get(slot) == null:
+			var hi := {"helm": "shield", "chest": "shield", "boots": "footprints", "pick": "pickaxe", "sword": "sword", "ranged": "bow-arrow", "lantern": "flame", "charm1": "gem", "charm2": "gem"}
+			var hint := _glyph(hi[slot], 36, U.INK)
+			hint.modulate = Color(0.35, 0.3, 0.3, 0.55)
+			hint.position = Vector2(15, 13)
+			hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			s.add_child(hint)
+		return s
+	var fig := HBoxContainer.new()
+	fig.add_theme_constant_override("separation", 6)
+	var lc := VBoxContainer.new()
+	lc.add_theme_constant_override("separation", 6)
+	for sl in ["helm", "chest", "boots"]:
+		lc.add_child(eq_slot.call(sl))
+	fig.add_child(lc)
+	var pv := Control.new()
+	pv.custom_minimum_size = Vector2(120, 210)
+	pv.draw.connect(func():
+		pv.draw_style_box(U.pixbox(Color("120c0a"), U.LINE.darkened(0.3), 1, 0), Rect2(Vector2.ZERO, pv.size))
+		var tx := ART.player(Game.s.get("look", ART.LOOK), "down", 0)
+		var k := 5.0
+		var sz := Vector2(tx.get_width(), tx.get_height()) * k
+		var at := (pv.size * 0.5 - sz * 0.5 + Vector2(0, 10)).round()
+		pv.draw_rect(Rect2(Vector2(at.x + 15, at.y + sz.y - 14), Vector2(sz.x - 30, 10)), Color(0, 0, 0, 0.4))
+		pv.draw_texture_rect(tx, Rect2(at, sz), false))
+	fig.add_child(pv)
+	var rc := VBoxContainer.new()
+	rc.add_theme_constant_override("separation", 6)
+	for sl in ["pick", "sword", "ranged"]:
+		rc.add_child(eq_slot.call(sl))
+	fig.add_child(rc)
+	eqv.add_child(fig)
+	var low := HBoxContainer.new()
+	low.add_theme_constant_override("separation", 6)
+	low.alignment = BoxContainer.ALIGNMENT_CENTER
+	for sl in ["lantern", "charm1", "charm2"]:
+		low.add_child(eq_slot.call(sl))
+	eqv.add_child(low)
+	var nm := _lbl(str(Game.s.get("name", "")), 18, U.GOLD, "bold")
+	nm.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	eqv.add_child(nm)
 	hb.add_child(eqv)
 	# detail
 	var det := VBoxContainer.new()

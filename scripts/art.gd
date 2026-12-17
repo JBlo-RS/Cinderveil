@@ -3,6 +3,7 @@ extends RefCounted
 ## and callers draw a plain shape instead.
 
 const D = preload("res://scripts/data.gd")
+const PCHAR = preload("res://scripts/pixel_char.gd")
 
 static var _c := {}
 static var _wall_key := {}
@@ -99,40 +100,9 @@ static func player(look: Dictionary, dir: String, f: int) -> Texture2D:
 	var key := "pl|%s|%s|%s|%s|%s|%s|%d" % [look.get("hair", 0), look.get("skin", ""), look.get("hc", ""), look.get("shirt", ""), look.get("pants", ""), dir, f]
 	if _c.has(key):
 		return _c[key]
-	var base := "res://art/player/s%d_%s_%d" % [int(look.get("hair", 0)), dir, f]
-	var st: Texture2D = tex(base + ".png")
-	var it: Texture2D = tex(base + "_id.png")
-	if st == null or it == null:
-		_c[key] = mob("player")
-		return _c[key]
-	var a := st.get_image()
-	var b := it.get_image()
-	a.decompress()
-	b.decompress()
-	a.convert(Image.FORMAT_RGBA8)
-	b.convert(Image.FORMAT_RGBA8)
-	var cols := [Color(str(look.get("skin", LOOK["skin"]))), Color(str(look.get("hc", LOOK["hc"]))), Color(str(look.get("shirt", LOOK["shirt"]))), Color(str(look.get("pants", LOOK["pants"])))]
-	for y in a.get_height():
-		for x in a.get_width():
-			var s := a.get_pixel(x, y)
-			var m := b.get_pixel(x, y)
-			if s.a <= 0.0 or m.a <= 0.0:
-				continue
-			var k := -1
-			if m.r > 0.5 and m.g < 0.5 and m.b < 0.5:
-				k = 0
-			elif m.g > 0.5 and m.r < 0.5:
-				k = 1
-			elif m.b > 0.5 and m.r < 0.5:
-				k = 2
-			elif m.r > 0.5 and m.g > 0.5:
-				k = 3
-			if k < 0:
-				continue
-			var gray := clampf(s.get_luminance() * 1.05, 0.0, 1.0)
-			var c: Color = cols[k]
-			a.set_pixel(x, y, Color(_ov(gray, c.r), _ov(gray, c.g), _ov(gray, c.b), 1.0))
-	var t := ImageTexture.create_from_image(a)
+	var l := LOOK.duplicate()
+	l.merge(look, true)
+	var t := ImageTexture.create_from_image(PCHAR.build(l, dir, f))
 	_c[key] = t
 	return t
 

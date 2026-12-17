@@ -1401,100 +1401,6 @@ func boss(id: String) -> Node3D:
 
 # ---------------- bake list ----------------
 
-# ---------------- player ----------------
-
-const P_DIRS := ["down", "up", "side"]
-
-## Chibi adventurer. Tintable parts use mid grey (or flat ID colours on the id pass) so the
-## game can recolour skin, hair, shirt and trousers.
-func player_model(style: int, dir: String, f: int, ids: bool) -> Node3D:
-	var R := Node3D.new()
-	var body := Node3D.new()
-	R.add_child(body)
-	var grey := func(id_col: Color) -> Material:
-		if ids:
-			var m := StandardMaterial3D.new()
-			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			m.albedo_color = id_col
-			return m
-		return std("808080", 0.0, 0.75)
-	var fixed := func(col: String, metal: float = 0.0, rough: float = 0.6) -> Material:
-		if ids:
-			var m := StandardMaterial3D.new()
-			m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			m.albedo_color = Color(1, 0, 1)
-			return m
-		return std(col, metal, rough)
-	var skin: Material = grey.call(Color(1, 0, 0))
-	var hair: Material = grey.call(Color(0, 1, 0))
-	var shirt: Material = grey.call(Color(0, 0, 1))
-	var pants: Material = grey.call(Color(1, 1, 0))
-	var boot: Material = fixed.call("3a2618")
-	var belt: Material = fixed.call("5a3a20")
-	var eye: Material = fixed.call("18101a", 0.0, 0.2)
-	var ph := f * PI * 0.5
-	var swing := sin(ph) * 0.55
-	body.position.y = -absf(sin(ph)) * 0.06
-	# legs swing from the hip
-	for side in [-1.0, 1.0]:
-		var hip := Node3D.new()
-		hip.position = Vector3(side * 0.17, -0.62, 0)
-		hip.rotation.x = swing * side
-		body.add_child(hip)
-		hip.add_child(mi(cyl(0.13, 0.12, 0.42, 12), pants, Vector3(0, -0.2, 0)))
-		hip.add_child(mi(box(0.24, 0.16, 0.34), boot, Vector3(0, -0.46, 0.05)))
-	body.add_child(mi(cyl(0.3, 0.36, 0.62, 18), shirt, Vector3(0, -0.32, 0)))
-	body.add_child(mi(torus(0.3, 0.38), belt, Vector3(0, -0.56, 0)))
-	for side in [-1.0, 1.0]:
-		var sh := Node3D.new()
-		sh.position = Vector3(side * 0.42, -0.08, 0)
-		sh.rotation.x = -swing * side
-		body.add_child(sh)
-		sh.add_child(mi(cyl(0.1, 0.09, 0.42, 10), shirt, Vector3(0, -0.2, 0)))
-		sh.add_child(mi(sph(12), skin, Vector3(0, -0.44, 0), Vector3.UP, Vector3.ONE * 0.2))
-	var head := Node3D.new()
-	head.position = Vector3(0, 0.5, 0)
-	body.add_child(head)
-	head.add_child(mi(sph(28), skin, Vector3.ZERO, Vector3.UP, Vector3(1.12, 1.04, 1.06)))
-	for side in [-1.0, 1.0]:
-		head.add_child(mi(sph(12), eye, Vector3(side * 0.2, -0.02, 0.52), Vector3.UP, Vector3(0.13, 0.2, 0.08)))
-	var cap := sph(28)
-	cap.is_hemisphere = true
-	head.add_child(mi(cap, hair, Vector3(0, 0.06, -0.04), Vector3(0, 1, -0.32), Vector3(1.2, 1.05, 1.2)))
-	head.add_child(mi(sph(16), hair, Vector3(0, 0.3, 0.38), Vector3.UP, Vector3(0.75, 0.28, 0.3)))
-	match style:
-		1:
-			head.add_child(mi(box(0.95, 0.75, 0.35), hair, Vector3(0, -0.3, -0.38)))
-			for side in [-1.0, 1.0]:
-				head.add_child(mi(box(0.2, 0.6, 0.4), hair, Vector3(side * 0.52, -0.25, -0.05)))
-		2:
-			head.add_child(mi(sph(16), hair, Vector3(0, 0.38, -0.45), Vector3.UP, Vector3.ONE * 0.42))
-		3:
-			for i in 6:
-				var a := -1.0 + i * 0.4
-				var dir3 := Vector3(sin(a) * 0.7, 1.0, -0.35 + cos(a) * 0.1)
-				head.add_child(mi(prism(4, 0.13, 0.45, 0.3, 0.02), hair, Vector3(sin(a) * 0.35, 0.45, -0.1), dir3))
-	match dir:
-		"up":
-			R.rotation.y = PI
-		"side":
-			R.rotation.y = PI * 0.5
-	return R
-
-
-func _bake_player() -> void:
-	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("res://art/player"))
-	for style in 4:
-		for d in P_DIRS:
-			for f in 4:
-				var base := "res://art/player/s%d_%s_%d" % [style, d, f]
-				id_pass = false
-				await shot(player_model(style, d, f, false), base + ".png", 20, 3.0, "char", 24)
-				id_pass = true
-				await shot(player_model(style, d, f, true), base + "_id.png", 20, 3.0, "char", 24)
-				id_pass = false
-
-
 ## Sprite sizes are in art pixels; 16 art pixels = one tile in game.
 func _bake_all() -> void:
 	var objs := {"torch": 16, "lamp": 20, "workbench": 24, "furnace": 24, "anvil": 22, "cookpot": 22, "alchemy": 24, "arcane": 26,
@@ -1513,7 +1419,6 @@ func _bake_all() -> void:
 			continue
 		await shot(item(id), "res://art/items/%s.png" % id, 16, 2.4)
 	await shot(creature("player"), "res://art/mobs/player.png", 20, 2.6)
-	await _bake_player()
 	for id in D.ENEMIES:
 		var r: float = D.ENEMIES[id]["r"]
 		await shot(creature(id), "res://art/mobs/%s.png" % id, clampi(int(round(r * 16.0 * 2.7 / 2.0)) * 2, 14, 40), 2.6, "mob")
