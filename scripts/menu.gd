@@ -18,6 +18,8 @@ var dlg: Control
 var tab := "bag"
 var ctx := {}
 var sel := -1 # selected bag slot, or -100-i for equipment
+var sk_sel := "mining" # skill shown in the talent tree
+var tal_sel := 0 # talent selected in that tree
 var queued := false
 var press_scroll := {}
 var map_tex := {}
@@ -823,38 +825,260 @@ func _hearth() -> Control:
 # ---------------- skills ----------------
 
 func _skills() -> Control:
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 10)
-	v.add_child(_title("Skills", "Skills grow as you use them and never stop growing."))
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 10)
-	flow.add_theme_constant_override("v_separation", 10)
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 14)
+	h.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# left: skill list
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 6)
 	for sk in D.SKILLS:
-		var k: Dictionary = Game.s["sk"][sk["id"]]
-		var card := _card()
-		card.custom_minimum_size = Vector2(440, 0)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 12)
-		h.add_child(_glyph(sk["i"], 40, U.AC))
-		var mid := VBoxContainer.new()
-		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mid.add_child(_lbl("%s  ·  level %d" % [sk["n"], int(k["lv"])], 20, U.INK, "semi"))
-		mid.add_child(_lbl(sk["d"], 16, U.MUT, "body", true))
-		var bar := ProgressBar.new()
-		bar.max_value = Game.xp_need(int(k["lv"]))
-		bar.value = float(k["xp"])
-		bar.show_percentage = false
-		bar.custom_minimum_size = Vector2(200, 10)
-		bar.add_theme_stylebox_override("background", U.box(Color(1, 1, 1, 0.08), Color(0, 0, 0, 0), 5, 0, 0))
-		bar.add_theme_stylebox_override("fill", U.box(U.GOLD, Color(0, 0, 0, 0), 5, 0, 0))
-		mid.add_child(bar)
-		h.add_child(mid)
-		card.add_child(h)
-		flow.add_child(card)
-	v.add_child(flow)
-	v.add_child(_lbl("Your stats", 22, U.GOLD, "display"))
-	v.add_child(_stat_block())
-	return _scroll(v)
+		lv.add_child(_skill_row(sk))
+	var tp := Game.talent_points_all()
+	lv.add_child(_lbl("Talent points to spend: %d" % tp if tp > 0 else "Use a skill to level it up.", 14, U.GOLD if tp > 0 else U.MUT, "body", true))
+	var ls := _scroll(lv)
+	ls.custom_minimum_size = Vector2(330, 0)
+	ls.size_flags_horizontal = Control.SIZE_FILL
+	h.add_child(ls)
+	# right: talent tree + details
+	var sk: Dictionary = Game.skill_def(sk_sel)
+	var k: Dictionary = Game.s["sk"][sk_sel]
+	var rv := VBoxContainer.new()
+	rv.add_theme_constant_override("separation", 8)
+	rv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	head.add_child(_glyph(sk["i"], 36, U.AC))
+	var hv := VBoxContainer.new()
+	hv.add_theme_constant_override("separation", 2)
+	hv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	hv.add_child(_lbl("%s  ·  Level %d / %d" % [sk["n"], int(k["lv"]), D.SKILL_CAP], 20, U.GOLD, "display"))
+	hv.add_child(_lbl("%s  Bonus now: %s" % [sk["how"], _skill_bonus(sk, int(k["lv"]))], 14, U.MUT, "body", true))
+	head.add_child(hv)
+	var pts := Game.talent_points(sk_sel)
+	pts = maxi(pts, 0)
+	var badge := _lbl("%d point%s" % [pts, "" if pts == 1 else "s"], 16, U.GOLD if pts > 0 else U.DIM, "bold")
+	head.add_child(badge)
+	rv.add_child(head)
+	var tw := HBoxContainer.new()
+	tw.add_theme_constant_override("separation", 14)
+	tw.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	tw.add_child(_talent_tree(sk))
+	tw.add_child(_talent_info(sk))
+	rv.add_child(tw)
+	h.add_child(rv)
+	return h
+
+
+func _skill_bonus(sk: Dictionary, lv: int) -> String:
+	var v := float(sk["per"]) * lv
+	match sk["stat"]:
+		"maxhp":
+			return "+%s max health" % U.fmt(v)
+		"minep":
+			return "+%s%% mining power" % U.fmt(v)
+		"meleep":
+			return "+%s%% melee damage" % U.fmt(v)
+		"rangedp":
+			return "+%s%% ranged damage" % U.fmt(v)
+		"forage":
+			return "+%s%% double harvests" % U.fmt(v)
+		"speedp":
+			return "+%s%% move speed" % U.fmt(v)
+		"armorp":
+			return "+%s%% armour" % U.fmt(v)
+		"t_extrameal":
+			return "+%s%% extra meals" % U.fmt(v)
+	return "+%s" % U.fmt(v)
+
+
+func _skill_row(sk: Dictionary) -> Button:
+	var k: Dictionary = Game.s["sk"][sk["id"]]
+	var on: bool = sk["id"] == sk_sel
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, 66)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_stylebox_override("normal", U.slot_box(on))
+	b.add_theme_stylebox_override("hover", U.slot_box(on, true))
+	b.add_theme_stylebox_override("pressed", U.slot_box(true))
+	var id: String = sk["id"]
+	b.pressed.connect(func():
+		Sfx.play("ui")
+		sk_sel = id
+		tal_sel = 0
+		_refresh())
+	var ic := _glyph(sk["i"], 36, U.AC)
+	ic.position = Vector2(12, 15)
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(ic)
+	var n := _lbl(sk["n"], 16, U.GOLD if on else U.INK, "bold")
+	n.position = Vector2(58, 8)
+	n.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(n)
+	var l := _lbl("Lv %d" % int(k["lv"]), 16, U.INK, "bold")
+	l.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	l.position = Vector2(-74, 8)
+	l.size = Vector2(62, 24)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(l)
+	var lvl := int(k["lv"])
+	var frac := 1.0 if lvl >= D.SKILL_CAP else float(k["xp"]) / Game.xp_need(lvl)
+	var bar := _xp_bar(frac)
+	bar.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	bar.position = Vector2(58, 40)
+	bar.offset_right = -12
+	b.add_child(bar)
+	var pts := Game.talent_points(id)
+	if pts > 0:
+		var dot := _lbl("+%d" % pts, 16, U.GOLD, "bold")
+		dot.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		dot.position = Vector2(-120, 8)
+		dot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(dot)
+	return b
+
+
+func _xp_bar(frac: float) -> Control:
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(0, 12)
+	c.size = Vector2(240, 12)
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.draw.connect(func():
+		var w := c.size.x
+		c.draw_rect(Rect2(0, 0, w, 12), U.OUT)
+		c.draw_rect(Rect2(3, 3, w - 6, 6), Color("2a1e17"))
+		var fw := floorf((w - 6) * clampf(frac, 0.0, 1.0) / 3.0) * 3.0
+		if fw > 0.0:
+			c.draw_rect(Rect2(3, 3, fw, 6), Color("d9a033"))
+			c.draw_rect(Rect2(3, 3, fw, 3), U.GOLD))
+	return c
+
+
+## Tree layout: tier rows 1 / 2 / 3 / 2, columns in thirds.
+const TAL_POS := [Vector2(1, 0), Vector2(0.5, 1), Vector2(1.5, 1), Vector2(0, 2), Vector2(1, 2), Vector2(2, 2), Vector2(0.5, 3), Vector2(1.5, 3)]
+
+
+func _talent_tree(sk: Dictionary) -> Control:
+	var id: String = sk["id"]
+	var c := Control.new()
+	c.custom_minimum_size = Vector2(330, 420)
+	var cell := Vector2(114, 108)
+	var org := Vector2(9, 6)
+	var node := 78.0
+	var centers := []
+	for p in TAL_POS:
+		centers.append(org + Vector2(p.x * cell.x, p.y * cell.y) + Vector2(node, node) * 0.5)
+	# connector lines, in pixel steps
+	c.draw.connect(func():
+		for i in 8:
+			for j in D.TALENT_REQ[i]:
+				var a: Vector2 = centers[j]
+				var b: Vector2 = centers[i]
+				var lit: bool = Game.talent_rank(id, j) >= D.TALENT_MAX
+				var col := Color("e0a63a") if lit else Color("4a3a2e")
+				var my := floorf((a.y + b.y) * 0.5 / 3.0) * 3.0
+				for seg in [[a, Vector2(a.x, my)], [Vector2(a.x, my), Vector2(b.x, my)], [Vector2(b.x, my), b]]:
+					var r := Rect2(seg[0], Vector2.ZERO).expand(seg[1]).grow(4.5)
+					c.draw_rect(r.grow(3), U.OUT)
+				for seg in [[a, Vector2(a.x, my)], [Vector2(a.x, my), Vector2(b.x, my)], [Vector2(b.x, my), b]]:
+					var r := Rect2(seg[0], Vector2.ZERO).expand(seg[1]).grow(4.5)
+					c.draw_rect(r, col))
+	for i in 8:
+		var tal: Array = sk["t"][i]
+		var rank := Game.talent_rank(id, i)
+		var open := Game.talent_open(id, i)
+		var b := Button.new()
+		b.focus_mode = Control.FOCUS_NONE
+		b.position = org + Vector2(TAL_POS[i].x * cell.x, TAL_POS[i].y * cell.y)
+		b.size = Vector2(node, node)
+		var on := i == tal_sel
+		var tint := Color(0.85, 0.6, 0.2, 0.25) if rank >= D.TALENT_MAX else Color(0, 0, 0, 0)
+		b.add_theme_stylebox_override("normal", U.slot_box(on, false, tint))
+		b.add_theme_stylebox_override("hover", U.slot_box(on, true, tint))
+		b.add_theme_stylebox_override("pressed", U.slot_box(true, false, tint))
+		var ii := i
+		b.pressed.connect(func():
+			Sfx.play("ui")
+			tal_sel = ii
+			_refresh())
+		var ic := _glyph(tal[2], 36, U.INK if open else U.DIM)
+		if not open:
+			ic.modulate = Color(0.35, 0.3, 0.28)
+		elif rank == 0:
+			ic.modulate = Color(0.7, 0.65, 0.6)
+		ic.position = Vector2(21, 15)
+		ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(ic)
+		var rl := _lbl("%d/%d" % [rank, D.TALENT_MAX] if open else "", 14, U.GOLD if rank >= D.TALENT_MAX else U.INK, "bold")
+		rl.position = Vector2(0, node - 26)
+		rl.size = Vector2(node - 8, 20)
+		rl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		rl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(rl)
+		if not open:
+			var lk := _glyph("lock", 24, U.MUT)
+			lk.position = Vector2(node - 30, node - 30)
+			lk.mouse_filter = Control.MOUSE_FILTER_IGNORE
+			b.add_child(lk)
+		c.add_child(b)
+	return c
+
+
+func _talent_info(sk: Dictionary) -> Control:
+	var id: String = sk["id"]
+	var tal: Array = sk["t"][tal_sel]
+	var rank := Game.talent_rank(id, tal_sel)
+	var open := Game.talent_open(id, tal_sel)
+	var pts := maxi(0, Game.talent_points(id))
+	var card := PanelContainer.new()
+	var sb := U.slot_box(false).duplicate()
+	sb.content_margin_left = 16
+	sb.content_margin_right = 16
+	sb.content_margin_top = 14
+	sb.content_margin_bottom = 14
+	card.add_theme_stylebox_override("panel", sb)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	card.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 10)
+	top.add_child(_glyph(tal[2], 36, U.INK))
+	var tv := VBoxContainer.new()
+	tv.add_theme_constant_override("separation", 0)
+	tv.add_child(_lbl(tal[1], 20, U.GOLD, "display"))
+	tv.add_child(_lbl("Rank %d of %d" % [rank, D.TALENT_MAX], 14, U.MUT))
+	top.add_child(tv)
+	v.add_child(top)
+	var per := float(tal[4])
+	var now_txt: String = str(tal[5]).replace("{v}", U.fmt(per * maxi(rank, 1)))
+	v.add_child(_lbl(now_txt if rank > 0 else "Not learned.  At rank 1: " + now_txt, 16, U.INK if rank > 0 else U.MUT, "body", true))
+	if rank > 0 and rank < D.TALENT_MAX:
+		v.add_child(_lbl("Next rank: " + str(tal[5]).replace("{v}", U.fmt(per * (rank + 1))), 14, U.GOOD, "body", true))
+	if not open:
+		var req: Array = D.TALENT_REQ[tal_sel]
+		var names := []
+		for j in req:
+			names.append(sk["t"][j][1])
+		v.add_child(_lbl("Locked. Fill %s to rank %d first." % [" or ".join(names), D.TALENT_MAX], 14, U.BAD, "body", true))
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sp)
+	var ti := tal_sel
+	if rank < D.TALENT_MAX:
+		v.add_child(_btn("Learn  (%d left)" % pts, func(): Game.learn_talent(id, ti), U.AC, open and pts > 0))
+	else:
+		v.add_child(_lbl("Mastered", 18, U.GOLD, "bold"))
+	var spent := 0
+	for r in Game.s["sk"][id].get("t", []):
+		spent += int(r)
+	var cost := {"copper_bar": 5}
+	v.add_child(_btn("Reset tree  (5 Copper Bars)", func():
+		for kk in cost:
+			Game.remove_from(Game.s["inv"], kk, int(cost[kk]))
+		Game.reset_talents(id), Color(0.5, 0.18, 0.14), spent > 0 and Game.can_afford(cost)))
+	card.add_child(v)
+	return card
 
 
 # ---------------- journal ----------------
@@ -883,6 +1107,8 @@ func _journal() -> Control:
 		echo += int(Game.s["echo"][k])
 	if echo > 0:
 		v.add_child(_lbl("Echo bosses defeated: %d" % echo, 18, U.INK))
+	v.add_child(_lbl("Your stats", 22, U.GOLD, "display"))
+	v.add_child(_stat_block())
 	v.add_child(_lbl("Relics  ·  %d of %d" % [Game.s["relics"].size(), D.RELICS.size()], 22, U.GOLD, "display"))
 	v.add_child(_lbl("Found in treasure caches, bosses and Wick's requests. Each one is a permanent bonus.", 16, U.MUT, "body", true))
 	var rf := HFlowContainer.new()

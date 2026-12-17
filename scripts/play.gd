@@ -113,6 +113,10 @@ var swing_kind := "pick"
 var hungry_warned := false
 var dash_t := 0.0
 var dash_cd := 0.0
+var still_t := 0.0 # seconds standing still (Still Hunter)
+var rush_t := 0.0 # speed boost after breaking a wall (Rockfall Run)
+var fury := 0 # Rising Fury stacks
+var fury_t := 0.0
 var dash_v := Vector2.ZERO
 var potion_cd := 0.0
 var dead_t := 0.0
@@ -410,7 +414,14 @@ func _player(dt: float, st: Dictionary) -> void:
 	dash_cd = maxf(0.0, dash_cd - dt)
 	potion_cd = maxf(0.0, potion_cd - dt)
 	deny_t = maxf(0.0, deny_t - dt)
+	rush_t = maxf(0.0, rush_t - dt)
+	fury_t = maxf(0.0, fury_t - dt)
+	if fury_t <= 0.0:
+		fury = 0
+	still_t = still_t + dt if move.length() <= 0.15 else 0.0
 	var mhp: float = st["maxhp"]
+	if hp < mhp * 0.5 and hp > 0.0:
+		hp = minf(mhp, hp + mhp * float(st.get("t_mend", 0.0)) / 100.0 * dt)
 	# hunger: a full belly heals, an empty one stops regen and slows you down
 	var food: float = maxf(0.0, float(Game.s.get("food", 100.0)) - dt * HUNGER * (1.0 - float(st.get("hunger", 0.0)) / 100.0))
 	Game.s["food"] = food
@@ -428,6 +439,8 @@ func _player(dt: float, st: Dictionary) -> void:
 	if mv.length() > 0.15:
 		face = mv.normalized()
 	var spd: float = st["speed"] * TS
+	if rush_t > 0.0:
+		spd *= 1.0 + float(st.get("t_minerush", 0.0)) / 100.0
 	if food <= 0.0:
 		spd *= 0.85
 	var gnd: Dictionary = D.GROUNDS[world.ground(floori(pp.x / TS), floori(pp.y / TS))]
@@ -533,7 +546,7 @@ func _melee(st: Dictionary, dir: Vector2) -> void:
 	swing_dir = dir
 	swing_kind = "sword" if Game.s["eq"].get("sword") != null else "pick"
 	swing_t = 0.22
-	swing_cd = 0.42
+	swing_cd = 0.42 / (1.0 + float(st.get("t_mspd", 0.0)) / 100.0)
 	Sfx.play("swing", 1.0, -6.0)
 	var arc := deg_to_rad(120.0 + float(st["arc"]))
 	var reach := 1.45
@@ -546,7 +559,7 @@ func _melee(st: Dictionary, dir: Vector2) -> void:
 			continue
 		if absf(dir.angle_to(to)) > arc * 0.5 and to.length() / TS > m.r + 0.3:
 			continue
-		_hit_mob(m, float(st["melee"]), st, dir, "melee")
+		_hit_mob(m, float(st["melee"]) + float(st["mine"]) * float(st.get("t_pickhand", 0.0)) / 100.0, st, dir, "melee")
 		hit_any = true
 	if hit_any:
 		shake = maxf(shake, 3.0)
@@ -558,7 +571,7 @@ func _fire(st: Dictionary, target: Mob) -> void:
 	swing_dir = dir
 	swing_kind = "ranged"
 	swing_t = 0.15
-	swing_cd = 0.55
+	swing_cd = 0.55 / (1.0 + float(st.get("t_rspd", 0.0)) / 100.0)
 	var s := Shot.new()
 	s.p = pp + dir * TS * 0.4
 	s.v = dir * TS * 13.0
@@ -569,6 +582,10 @@ func _fire(st: Dictionary, target: Mob) -> void:
 	var it = Game.s["eq"]["ranged"]
 	s.col = Color(Game.item(it["id"])["c"])
 	s.pierce = int(st["pierce"])
+	if rng.randf() * 100.0 < float(st.get("t_pierce", 0.0)):
+		s.pierce += 1
+	if still_t >= 2.0:
+		s.dmg *= 1.0 + float(st.get("t_still", 0.0)) / 100.0
 	shots.append(s)
 	Sfx.play("shoot", 1.0, -4.0)
 
@@ -619,6 +636,10 @@ func _break(c: Vector2i, B: Dictionary) -> void:
 			n *= 2
 		if k in ["ore", "wall"] and rng.randf() * 100.0 < luck * 0.5:
 			n += 1
+		if k == "ore" and rng.randf() * 100.0 < float(st.get("t_ore", 0.0)):
+			n += 1
+		if k == "plant" and rng.randf() * 100.0 < float(st.get("t_golden", 0.0)):
+			n += 2
 		_spawn_drop(center, B["drop"], n)
 	if m.has("inv"):
 		for it in m["inv"]:
@@ -631,10 +652,18 @@ func _break(c: Vector2i, B: Dictionary) -> void:
 			Game.stat_add("mined")
 			Game.progress("mine", 1)
 			Game.add_xp("mining", 1.0 + int(B.get("ring", 0)) * 0.6)
+			if float(st.get("t_minerush", 0.0)) > 0.0:
+				rush_t = 3.0
+			if rng.randf() * 100.0 < float(st.get("t_relic", 0.0)):
+				var gem: String = D.GEMS[clampi(ring - 1, 0, D.GEMS.size() - 1)]["id"]
+				_spawn_drop(center, gem, 1)
+				hud.toast("Relic Finder: a gem!", U.GOLD)
 		"plant":
 			Game.stat_add("harvested")
 			Game.progress("harvest", 1)
 			Game.add_xp("foraging", 2.0)
+			if float(st.get("t_snack", 0.0)) > 0.0:
+				Game.s["food"] = minf(100.0, float(Game.s.get("food", 100.0)) + float(st["t_snack"]))
 		"breakable":
 			for d in Game.roll_loot(ring, "pot", rng):
 				_loot_drop(center, d)
@@ -711,14 +740,20 @@ func use_item() -> void:
 				hud.toast("You're full.", U.MUT)
 				return
 			Game.s["food"] = minf(100.0, float(Game.s["food"]) + fill)
-			hp = minf(mhp, hp + mhp * float(I["heal"]))
+			var heal := mhp * float(I["heal"])
+			var stt := Game.stats()
+			if k == "potion":
+				heal *= 1.0 + float(stt.get("t_tonic", 0.0)) / 100.0
+			elif I.has("buff"):
+				heal *= 1.0 + float(stt.get("t_mealheal", 0.0)) / 100.0
+			hp = minf(mhp, hp + heal)
 			if k == "potion":
 				potion_cd = 10.0
 			if I.has("buff"):
-				Game.s["buff"] = {"id": it["id"], "t": 600.0}
+				Game.s["buff"] = {"id": it["id"], "t": 600.0 * (1.0 + float(Game.stats().get("t_buffdur", 0.0)) / 100.0)}
 				hud.toast("%s: %s" % [I["n"], I["d"]], U.GOOD)
 			Game.add_xp("vitality", 3.0)
-			_text(pp + Vector2(0, -TS), "+%d" % int(mhp * float(I["heal"])), U.GOOD)
+			_text(pp + Vector2(0, -TS), "+%d" % int(heal), U.GOOD)
 			_consume(i)
 			Sfx.play("eat")
 			Game.changed.emit()
@@ -732,7 +767,7 @@ func use_item() -> void:
 			h.r = 1.8
 			h.t = 1.1
 			h.kind = "bomb"
-			h.dmg = Game.stats()["melee"] * 4.0
+			h.dmg = Game.stats()["melee"] * 4.0 * (1.0 + float(Game.stats().get("t_bomb", 0.0)) / 100.0)
 			h.col = Color("ff8a3a")
 			hazards.append(h)
 		_:
@@ -797,7 +832,7 @@ func dodge() -> void:
 	var dir := move.normalized() if move.length() > 0.2 else face
 	dash_v = dir * TS * 15.0
 	dash_t = 0.17
-	dash_cd = 0.9
+	dash_cd = 0.9 * (1.0 - minf(float(Game.stats().get("t_dashcd", 0.0)), 60.0) / 100.0)
 	iframe = maxf(iframe, 0.3)
 	Sfx.play("dash", 1.0, -6.0)
 
@@ -806,7 +841,15 @@ func hurt(dmg: float, from: Vector2) -> void:
 	if iframe > 0.0 or dead_t > 0.0:
 		return
 	var st := Game.stats()
+	if rng.randf() * 100.0 < float(st.get("t_dodge", 0.0)):
+		iframe = 0.3
+		_text(pp + Vector2(0, -TS * 0.8), "Dodged", U.MUT)
+		return
 	var real := dmg * Game.armor_mult(dmg)
+	if boss:
+		real *= 1.0 - minf(float(st.get("t_bossres", 0.0)), 60.0) / 100.0
+	if hp < float(st["maxhp"]) * 0.3:
+		real *= 1.0 - minf(float(st.get("t_bulwark", 0.0)), 60.0) / 100.0
 	hp -= real
 	iframe = 0.55
 	shake = maxf(shake, 7.0)
@@ -821,6 +864,12 @@ func hurt(dmg: float, from: Vector2) -> void:
 		for m: Mob in mobs:
 			if (m.p - from).length() < TS * 0.2:
 				_hit_mob(m, float(st["melee"]) * float(st["thorns"]) / 100.0, st, Vector2.ZERO, "thorns")
+	if hp <= 0.0 and rng.randf() * 100.0 < float(st.get("t_cheat", 0.0)):
+		hp = float(st["maxhp"]) * 0.2
+		iframe = 1.5
+		_text(pp + Vector2(0, -TS * 1.2), "Ember Heart!", U.GOLD, true)
+		_burst(pp, Color("ffb04a"), 20)
+		Sfx.play("relic")
 	if hp <= 0.0:
 		_die()
 
@@ -1201,7 +1250,28 @@ func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) ->
 	if m.hidden or m.hp <= 0.0:
 		return
 	var crit := rng.randf() * 100.0 < float(st["crit"])
-	var d := dmg * rng.randf_range(0.9, 1.1)
+	var mhp: float = st["maxhp"]
+	var mult := 1.0
+	if m.boss:
+		mult += float(st.get("t_boss", 0.0)) / 100.0
+	if hp >= mhp - 0.5:
+		mult += float(st.get("t_fullhp", 0.0)) / 100.0
+	elif hp < mhp * 0.3:
+		mult += float(st.get("t_lowhp", 0.0)) / 100.0
+	if m.poison > 0.0:
+		mult += float(st.get("t_wilt", 0.0)) / 100.0
+	if move.length() > 0.15:
+		mult += float(st.get("t_movedmg", 0.0)) / 100.0
+	if float(Game.s.get("food", 100.0)) >= 60.0:
+		mult += float(st.get("t_fed", 0.0)) / 100.0
+	if kind == "melee":
+		mult += fury * 0.02
+		if fury < int(st.get("t_fury", 0.0)):
+			fury += 1
+		fury_t = 3.0
+		if rng.randf() * 100.0 < float(st.get("t_leech", 0.0)):
+			hp = minf(mhp, hp + mhp * 0.03)
+	var d := dmg * mult * rng.randf_range(0.9, 1.1)
 	if crit:
 		d *= 1.0 + float(st["critd"]) / 100.0
 	m.hp -= d
@@ -1210,19 +1280,22 @@ func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) ->
 		m.kb = dir * TS * 6.0
 	elif not m.boss:
 		m.kb = dir * TS * 2.0
-	if float(st["poison"]) > 0.0:
+	if float(st["poison"]) > 0.0 or rng.randf() * 100.0 < float(st.get("t_poison", 0.0)):
 		m.poison = 4.0
 		m.dot = maxf(m.dot, d)
 	if float(st["burn"]) > 0.0:
 		m.burn = 3.0
 		m.dot = maxf(m.dot, d)
-	if float(st["freeze"]) > 0.0:
+	if float(st["freeze"]) > 0.0 or (kind == "ranged" and rng.randf() * 100.0 < float(st.get("t_freeze", 0.0))):
 		m.freeze = 2.0
 	_text(m.p + Vector2(rng.randf_range(-10, 10), -m.r * TS - 10), U.fmt(d) + ("!" if crit else ""), U.GOLD if crit else U.INK, crit)
 	Sfx.play("crit" if crit else "hit", 1.0, -3.0)
 	_burst(m.p, Color(m.def["c"]), 4)
-	if kind == "melee" and float(st["chain"]) > 0.0:
-		var n := int(st["chain"])
+	var arcs := int(st["chain"]) if kind == "melee" else 0
+	if kind == "melee" and rng.randf() * 100.0 < float(st.get("t_chain", 0.0)):
+		arcs += 1
+	if arcs > 0:
+		var n := arcs
 		var gone := []
 		for o: Mob in mobs:
 			if n <= 0:

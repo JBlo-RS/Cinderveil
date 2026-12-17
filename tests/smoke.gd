@@ -174,6 +174,36 @@ func _ready() -> void:
 	check(float(Game.stats()["maxhp"]) >= 120.0, "warden background adds health")
 	Game.s["look"] = {"hair": 2, "skin": "8a5434", "hc": "b8342c", "shirt": "4a8a3c", "pants": "3a3a44"}
 	check(ART.player(Game.s["look"], "side", 2) != null, "player sprite composites")
+	# skills and talents
+	check(D.SKILLS.size() == 8, "eight skills")
+	for sk in D.SKILLS:
+		check(sk["t"].size() == 8, sk["id"] + " has eight talents")
+	Game.s["sk"]["mining"]["lv"] = 0
+	Game.s["sk"]["mining"]["xp"] = 0.0
+	Game.add_xp("mining", 100000.0)
+	check(int(Game.s["sk"]["mining"]["lv"]) == D.SKILL_CAP, "skills stop at the cap")
+	check(Game.talent_points("mining") == 25, "25 talent points at the cap")
+	check(not Game.learn_talent("mining", 3), "locked talent refuses")
+	var mp0: float = Game.stats()["mine"]
+	for _n in 5:
+		Game.learn_talent("mining", 0)
+	check(Game.talent_rank("mining", 0) == 5 and float(Game.stats()["mine"]) > mp0, "deep cuts raises mining power")
+	check(Game.talent_open("mining", 1) and Game.talent_open("mining", 2) and not Game.talent_open("mining", 3), "tier 2 opens after tier 1")
+	Game.learn_talent("mining", 2)
+	check(Game.talent_points("mining") == 19, "points spent")
+	Game.reset_talents("mining")
+	check(Game.talent_points("mining") == 25, "reset refunds points")
+	Game.s["sk"]["crafting"]["lv"] = 0
+	Game.s["sk"]["crafting"]["xp"] = 0.0
+	Game.add_item("wood", 40)
+	Game.add_item("stone", 40)
+	for r in D.RECIPES:
+		if Game.recipe_ok(r) and r["st"] != "cookpot":
+			Game.craft(r)
+			break
+	check(float(Game.s["sk"]["crafting"]["xp"]) > 0.0 or int(Game.s["sk"]["crafting"]["lv"]) > 0, "crafting gives crafting xp")
+	Game.s["sk"]["mining"]["t"] = [0, 0, 0, 0, 0, 0, 0, 0]
+	Game._dirty = true
 	Game.s["food"] = 42.5
 	Game.world.set_block(5, 5, D.bid("torch"))
 	Game.save_game()
@@ -182,6 +212,7 @@ func _ready() -> void:
 	check(Game.count("copper_bar") == inv_before, "inventory survives save")
 	check(Game.world.block(5, 5) == D.bid("torch"), "world edit survives save")
 	check(absf(float(Game.s["food"]) - 42.5) < 0.01 and Game.s["bg"] == "warden", "hunger and background survive save")
+	check(int(Game.s["sk"]["mining"]["lv"]) == D.SKILL_CAP and Game.s["sk"]["mining"]["t"].size() == 8, "skills and talents survive save")
 	if had:
 		var f := FileAccess.open(path, FileAccess.WRITE)
 		f.store_string(backup)

@@ -102,6 +102,12 @@ func _ready() -> void:
 	await snap("boss")
 	go(Vector2(0, 3))
 	await frames(5)
+	for skn in [["mining", 38], ["melee", 14], ["vitality", 9], ["crafting", 6], ["explorer", 11]]:
+		Game.s["sk"][skn[0]]["lv"] = skn[1]
+		Game.s["sk"][skn[0]]["xp"] = Game.xp_need(skn[1]) * 0.6
+	Game.s["sk"]["mining"]["t"] = [5, 0, 1, 0, 0, 0, 0, 0]
+	play.menu.tal_sel = 2
+	Game._dirty = true
 	for t in ["bag", "craft", "hearth", "skills", "journal", "map"]:
 		play.menu.open_tab(t)
 		await frames(6)

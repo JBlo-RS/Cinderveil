@@ -47,7 +47,7 @@ func fresh(seed: int) -> Dictionary:
 	inv.resize(INV)
 	var sk := {}
 	for k in D.SKILLS:
-		sk[k["id"]] = {"lv": 0, "xp": 0.0}
+		sk[k["id"]] = {"lv": 0, "xp": 0.0, "t": [0, 0, 0, 0, 0, 0, 0, 0]}
 	return {
 		"v": 1, "seed": seed, "time": 0.0, "pos": [0.0, 2.0 * D.TS], "hp": 100.0, "inv": inv,
 		"eq": {"pick": {"id": "pick_0", "n": 1, "lv": 0}}, "sel": 0, "bosses": {}, "echo": {}, "sk": sk, "relics": [],
@@ -73,9 +73,10 @@ func food_value(id: String) -> float:
 	var I: Dictionary = item(id)
 	if I.get("k") != "food":
 		return 0.0
+	var st := stats()
 	if I.has("buff"):
-		return 45.0
-	return 18.0
+		return 45.0 * (1.0 + float(st.get("t_mealfood", 0.0)) / 100.0)
+	return 18.0 * (1.0 + float(st.get("t_raw", 0.0)) / 100.0)
 
 
 func setting(k: String) -> bool:
@@ -116,8 +117,17 @@ func load_game() -> bool:
 		inv[i] = _norm(inv[i])
 	for k in s["eq"].keys():
 		s["eq"][k] = _norm(s["eq"][k])
+	for k in D.SKILLS:
+		if not s["sk"].has(k["id"]):
+			s["sk"][k["id"]] = {"lv": 0, "xp": 0.0}
 	for k in s["sk"]:
-		s["sk"][k]["lv"] = int(s["sk"][k]["lv"])
+		var e: Dictionary = s["sk"][k]
+		e["lv"] = mini(int(e["lv"]), D.SKILL_CAP)
+		var tl: Array = e.get("t", [])
+		tl.resize(8)
+		for i in 8:
+			tl[i] = int(tl[i]) if tl[i] != null else 0
+		e["t"] = tl
 	world = W.new()
 	world.setup(s["seed"])
 	world.from_save(s.get("world", {}))
@@ -331,7 +341,7 @@ func item_stats(it: Dictionary) -> Dictionary:
 func upgrade_cost(it: Dictionary) -> Dictionary:
 	var t: int = item(it["id"]).get("tier", 0)
 	var lv: int = int(it.get("lv", 0))
-	var n := ceili(3.0 * pow(1.3, lv))
+	var n := ceili(3.0 * pow(1.3, lv) * (1.0 - float(stats().get("t_upcost", 0.0)) / 100.0))
 	if t <= 0:
 		return {"wood": n * 2, "stone": n * 2}
 	var c := {}
@@ -366,6 +376,13 @@ func stats() -> Dictionary:
 		"luck": 0.0, "dmgp": 0.0, "minep": 0.0, "mspeed": 0.0, "armorp": 0.0, "crit": 5.0, "critd": 50.0, "allp": 0.0, "xpp": 0.0,
 		"thorns": 0.0, "poison": 0.0, "burn": 0.0, "chain": 0.0, "freeze": 0.0, "pierce": 0.0, "arc": 0.0, "meleep": 0.0,
 		"rangedp": 0.0, "forage": 0.0, "hunger": 0.0}
+	# talents
+	for sk in D.SKILLS:
+		var ranks: Array = s["sk"][sk["id"]].get("t", [])
+		for i in mini(ranks.size(), 8):
+			if int(ranks[i]) > 0:
+				var tal: Array = sk["t"][i]
+				f[tal[3]] = float(f.get(tal[3], 0.0)) + float(tal[4]) * int(ranks[i])
 	for bgd in D.BACKGROUNDS:
 		if bgd["id"] == s.get("bg", ""):
 			for k in bgd["stats"]:
@@ -380,7 +397,7 @@ func stats() -> Dictionary:
 				continue
 			f[k] = float(f.get(k, 0.0)) + st[k]
 	for sk in D.SKILLS:
-		f[sk["stat"]] += float(sk["per"]) * int(s["sk"][sk["id"]]["lv"])
+		f[sk["stat"]] = float(f.get(sk["stat"], 0.0)) + float(sk["per"]) * int(s["sk"][sk["id"]]["lv"])
 	for r in D.RELICS:
 		if r[0] in s["relics"]:
 			f[r[2]] += float(r[3])
@@ -389,11 +406,11 @@ func stats() -> Dictionary:
 		for m in D.MEALS:
 			if m["id"] == b.get("id"):
 				for k in m["buff"]:
-					f[k] += float(m["buff"][k])
+					f[k] = float(f.get(k, 0.0)) + float(m["buff"][k]) * (1.0 + float(f.get("t_buffpow", 0.0)) / 100.0)
 	var all: float = f["allp"]
 	var hl := hearth_level()
 	var out := f.duplicate()
-	out["maxhp"] = (100.0 + f["maxhp"] + hl * 15.0) * (1.0 + all / 100.0)
+	out["maxhp"] = (100.0 + f["maxhp"] + hl * 15.0) * (1.0 + (all + float(f.get("t_hpp", 0.0))) / 100.0)
 	out["armor"] = f["armor"] * (1.0 + (f["armorp"] + all) / 100.0)
 	var pk = s["eq"].get("pick")
 	var pick_melee := 0.0
@@ -424,23 +441,92 @@ func armor_mult(dmg: float) -> float:
 # ---------------- skills ----------------
 
 static func xp_need(lv: int) -> float:
-	return 40.0 * pow(1.17, lv)
+	return 30.0 * pow(1.045, lv)
+
+
+func skill_def(skill: String) -> Dictionary:
+	for sk in D.SKILLS:
+		if sk["id"] == skill:
+			return sk
+	return {}
 
 
 func add_xp(skill: String, amt: float) -> void:
+	if not s["sk"].has(skill):
+		return
 	var k: Dictionary = s["sk"][skill]
+	if int(k["lv"]) >= D.SKILL_CAP:
+		return
 	k["xp"] = float(k["xp"]) + amt * (1.0 + float(stats()["xpp"]) / 100.0)
 	var up := false
-	while float(k["xp"]) >= xp_need(int(k["lv"])):
+	var pts_before := talent_points(skill)
+	while int(k["lv"]) < D.SKILL_CAP and float(k["xp"]) >= xp_need(int(k["lv"])):
 		k["xp"] = float(k["xp"]) - xp_need(int(k["lv"]))
 		k["lv"] = int(k["lv"]) + 1
 		up = true
+	if int(k["lv"]) >= D.SKILL_CAP:
+		k["xp"] = 0.0
 	if up:
-		for sk in D.SKILLS:
-			if sk["id"] == skill:
-				toast.emit("%s level %d" % [sk["n"], k["lv"]], Color("ffcc4d"))
+		var sk := skill_def(skill)
+		var gained := talent_points(skill) - pts_before
+		if gained > 0:
+			toast.emit("%s level %d: +%d talent point%s" % [sk["n"], k["lv"], gained, "s" if gained > 1 else ""], Color("ffcc4d"))
+		else:
+			toast.emit("%s level %d" % [sk["n"], k["lv"]], Color("ffcc4d"))
 		Sfx.play("level")
+		_dirty = true
 		changed.emit()
+
+
+## Talent points earned (1 per 5 levels, +5 at the cap) minus those spent.
+func talent_points(skill: String) -> int:
+	var e: Dictionary = s["sk"][skill]
+	var lv := int(e["lv"])
+	var earned := lv / 5 + (5 if lv >= D.SKILL_CAP else 0)
+	var spent := 0
+	for r in e.get("t", []):
+		spent += int(r)
+	return earned - spent
+
+
+func talent_points_all() -> int:
+	var n := 0
+	for sk in D.SKILLS:
+		n += maxi(0, talent_points(sk["id"]))
+	return n
+
+
+func talent_rank(skill: String, i: int) -> int:
+	var tl: Array = s["sk"][skill].get("t", [])
+	return int(tl[i]) if i < tl.size() else 0
+
+
+func talent_open(skill: String, i: int) -> bool:
+	var req: Array = D.TALENT_REQ[i]
+	if req.is_empty():
+		return true
+	for j in req:
+		if talent_rank(skill, j) >= D.TALENT_MAX:
+			return true
+	return false
+
+
+func learn_talent(skill: String, i: int) -> bool:
+	if talent_points(skill) <= 0 or not talent_open(skill, i) or talent_rank(skill, i) >= D.TALENT_MAX:
+		return false
+	var tl: Array = s["sk"][skill]["t"]
+	tl[i] = int(tl[i]) + 1
+	_dirty = true
+	Sfx.play("level")
+	changed.emit()
+	return true
+
+
+## Refunds every point in one tree. Levels stay.
+func reset_talents(skill: String) -> void:
+	s["sk"][skill]["t"] = [0, 0, 0, 0, 0, 0, 0, 0]
+	_dirty = true
+	changed.emit()
 
 
 func skill_lv(skill: String) -> int:
@@ -480,20 +566,34 @@ func craft(r: Dictionary, times: int = 1) -> int:
 	for i in times:
 		if not recipe_ok(r):
 			break
-		for k in r["cost"]:
-			remove_from(s["inv"], k, int(r["cost"][k]))
-		add_item(r["out"], int(r["n"]))
+		var st := stats()
+		if randf() * 100.0 >= float(st.get("t_refund", 0.0)):
+			for k in r["cost"]:
+				remove_from(s["inv"], k, int(r["cost"][k]))
+		var out: String = r["out"]
+		var n := int(r["n"])
+		var I: Dictionary = item(out)
+		if I.get("k") == "place" and randf() * 100.0 < float(st.get("t_mason", 0.0)):
+			n *= 2
+		if r["st"] == "alchemy" and randf() * 100.0 < float(st.get("t_brew", 0.0)):
+			n += 1
+		if out.ends_with("_bar") and randf() * 100.0 < float(st.get("t_smelt", 0.0)):
+			n += 1
+		if r["st"] == "cookpot" and randf() * 100.0 < float(st.get("t_extrameal", 0.0)):
+			n += 1
+		add_item(out, n)
 		made += 1
 		stat_add("crafted")
-		var out: String = r["out"]
+		var tier := float(I.get("tier", 0))
 		if out.ends_with("_bar"):
 			progress("smelt", int(r["n"]))
-			add_xp("mining", 2.0)
+			add_xp("crafting", 2.0 + tier)
 		elif r["st"] == "cookpot":
 			progress("cook", 1)
-			add_xp("foraging", 6.0)
+			add_xp("cooking", 6.0)
 		else:
 			progress("craft", 1)
+			add_xp("crafting", 4.0 + tier * 2.0)
 	if made > 0:
 		Sfx.play("craft")
 		changed.emit()
@@ -658,7 +758,7 @@ func claim_quest(i: int) -> bool:
 				give_relic(rel)
 		else:
 			add_item(r[0], int(r[1]))
-	var sk: Array = ["mining", "melee", "foraging", "explorer", "vitality"]
+	var sk: Array = ["mining", "melee", "foraging", "explorer", "vitality", "crafting", "cooking"]
 	add_xp(sk[rng.randi() % sk.size()], float(q["xp"]))
 	s["quests"].remove_at(i)
 	s["qdone"] = int(s["qdone"]) + 1
