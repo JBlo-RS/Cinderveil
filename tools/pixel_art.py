@@ -213,10 +213,10 @@ def pickaxe(metal, handle=None, k=1.0, n=16):
             px, py = x + 0.5 - cx, -(y + 0.5 - cy)
             r = math.hypot(px, py)
             a = math.degrees(math.atan2(py, px))
-            if not (-12.0 <= a <= 102.0):
+            if not (2.0 <= a <= 88.0):
                 continue
-            mid = 1.0 - abs(a - 45.0) / 57.0          # 1 in the middle, 0 at the tips
-            th = (0.9 + 1.5 * max(0.0, mid) ** 0.7) * k
+            mid = 1.0 - abs(a - 45.0) / 43.0          # 1 in the middle, 0 at the tips
+            th = (0.75 + 1.15 * max(0.0, mid) ** 0.7) * k
             R = 10.0 * k
             if R - th <= r <= R + 0.35 * k:
                 f = (r - (R - th)) / (th + 0.35 * k)
@@ -370,13 +370,15 @@ def boots(metal):
 
 def shield(metal):
     c = Cv()
+    # a kite shield: rounded shoulders, straight sides, then a long curve down to the point
     c.art(0, 0, [
         "................",
-        "................",
-        "..hhhhhhhhhhhh..",
-        "..hxxxxxxxxxxh..",
-        "..hxxxxxxxxxxh..",
-        "..hxxxxxxxxxxh..",
+        "....hhhhhhhh....",
+        "..hhxxxxxxxxhh..",
+        ".hxxxxxxxxxxxxh.",
+        ".hxxxxxxxxxxxxh.",
+        ".hxxxxxxxxxxxxh.",
+        ".hxxxxxxxxxxxxh.",
         "..hxxxxxxxxxxh..",
         "..hxxxxxxxxxxh..",
         "...hxxxxxxxxh...",
@@ -385,17 +387,18 @@ def shield(metal):
         ".....hxxxxh.....",
         "......hxxh......",
         ".......hh.......",
-        "................",
         "................"], BASEKEY)
-    # a raised round boss in the middle
-    c.art(6, 5, [".yy.", "yyyy", "yyyy", ".yy."], BASEKEY)
-    c.put(6, 6, "g", 0)
-    c.put(7, 5, "g", 0)
-    for y in range(3, 12):
-        v = c.get(12 - (y > 7) - (y > 9) - (y > 10), y)
-    c.put(4, 3, "m", 0)
-    c.put(3, 4, "m", 0)
-    c.put(3, 5, "m", 0)
+    # a raised cross band over the face
+    for y in range(2, 14):
+        if c.get(7, y) and c.get(7, y)[0] == "m":
+            c.put(7, y, "m", 3)
+            c.put(8, y, "m", 3)
+    for x in range(2, 14):
+        if c.get(x, 5) and c.get(x, 5)[0] == "m":
+            c.put(x, 5, "m", 3)
+    for (x, y) in [(3, 3), (3, 4), (4, 3), (4, 2), (2, 4)]:
+        if c.get(x, y) and c.get(x, y)[0] == "m":
+            c.put(x, y, "m", 0)
     return c
 
 
@@ -436,7 +439,13 @@ def bow(limb, string="e8e0d0"):
     # tips
     c.put(13, 1, "g", 1)
     c.put(1, 13, "g", 1)
+    mirror(c)
     return c
+
+
+def mirror(c):
+    """Flip a drawing left to right; automatic shading still lights it from the top left."""
+    c.px = {(c.w - 1 - x, y): [v[0], None if v[1] in (1, 3) else v[1]] for (x, y), v in c.px.items()}
 
 
 def crossbow(metal):
@@ -572,28 +581,30 @@ def charm(gemc):
 
 def ore(metal):
     c = Cv()
-    c.art(0, 0, [
-        "................",
-        "................",
-        "................",
-        "......ssss......",
-        "....ssssssss....",
-        "...sssssssssss..",
-        "..ssssssssssss..",
-        "..sssssssssssss.",
-        ".ssssssssssssss.",
-        ".ssssssssssssss.",
-        ".ssssssssssssss.",
-        "..sssssssssssss.",
-        "...ssssssssss...",
-        "................",
-        "................",
-        "................"], {"s": ("stone", None)})
-    for (x0, y0, pat) in [(4, 5, ["01", "23"]), (9, 6, [".0.", "012", "123"]), (3, 9, ["01", "12"]), (8, 10, ["012", ".23"]), (12, 9, ["0", "2"])]:
-        for j, row in enumerate(pat):
-            for i, ch in enumerate(row):
-                if ch != ".":
-                    c.put(x0 + i, y0 + j, "m", int(ch))
+    # a little pile of separate rock lumps, each with bright patches of the ore showing
+    lumps = [(5.6, 5.4, 3.4, 3.0), (11.0, 5.0, 3.0, 2.7), (3.8, 10.8, 3.0, 2.8), (8.6, 10.4, 3.5, 3.2), (13.0, 11.2, 2.6, 2.6)]
+    for i, (cx, cy, rx, ry) in enumerate(lumps):
+        mat = "r%d" % (i % 2)
+        for y in range(c.h):
+            for x in range(c.w):
+                nx, ny = (x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry
+                d = nx * nx + ny * ny
+                if d > 1.0:
+                    continue
+                lit = -(nx + ny) * 0.7
+                if d > 0.62 and lit < 0.15:
+                    sh = 4           # dark rim on the shadow side keeps the lumps apart
+                elif lit > 0.35:
+                    sh = 0 if d > 0.45 else 1
+                elif lit > -0.2:
+                    sh = 2
+                else:
+                    sh = 3
+                # patches of ore across the middle of each lump, shaded like the rock under them
+                if d < 0.55 and (x * 3 + y * 5 + i) % 5 not in (0, 3):
+                    c.put(x, y, "m", min(sh, 3))
+                else:
+                    c.put(x, y, mat, sh)
     return c
 
 
@@ -1719,7 +1730,7 @@ def objects():
 
 METALS = [("bronze", "c8894a"), ("iron", "8e949c"), ("steel", "c8d4e0"), ("cobalt", "3f6fd8"),
           ("mithril", "8fe0e8"), ("adamant", "4fb06a"), ("orichalcum", "e8a040"), ("starmetal", "fff0b0")]
-ORES = [("copper_ore", "e0874e"), ("tin_ore", "e4ecf4"), ("iron_ore", "b07a5a"), ("cobalt_ore", "3f6fd8"),
+ORES = [("copper_ore", "e0874e"), ("tin_ore", "e4ecf4"), ("iron_ore", "b04a36"), ("cobalt_ore", "3f6fd8"),
         ("mithril_ore", "8fe0e8"), ("adamantite_ore", "4fb06a"), ("orichalcum_ore", "e8a040")]
 GEMS = [("amber", "ffad3a"), ("jade", "47d98a"), ("ruby", "ff3a5a"), ("aquamarine", "5ae0ff"),
         ("topaz", "ffd54a"), ("opal", "eadcff"), ("voidstone", "8a4aff"), ("starshard", "fff6c8")]
@@ -1767,6 +1778,8 @@ def items():
     for oid, oc in ORES:
         out[oid] = (ore(oc), base_pals(oc))
     out["coal"] = (coal(), base_pals("4a4652"))
+    for oid, oc in ORES:
+        out[oid][1].update({"r0": ramp("7a6450"), "r1": ramp("6a5646")})
     out["meteorite"] = (meteorite(), base_pals("fff0b0", h=ramp("4a3a4e")))
     out["pick_0"] = (pickaxe("8a7a6a"), base_pals("8a7a6a"))
     out["sword_0"] = (maul("a0704a"), base_pals("7a5434"))

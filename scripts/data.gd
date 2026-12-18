@@ -52,7 +52,7 @@ const METALS := [
 const ORES := {
 	"copper": ["copper_ore", "Copper Ore", "e0874e"],
 	"tin": ["tin_ore", "Tin Ore", "e4ecf4"],
-	"iron": ["iron_ore", "Iron Ore", "b07a5a"],
+	"iron": ["iron_ore", "Iron Ore", "b04a36"],
 	"coal": ["coal", "Coal", "4a4652"],
 	"cobalt": ["cobalt_ore", "Cobalt Ore", "3f6fd8"],
 	"mithril": ["mithril_ore", "Mithril Ore", "8fe0e8"],

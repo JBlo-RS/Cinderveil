@@ -279,6 +279,7 @@ func _ready() -> void:
 		check(play.boss == null, "boss defeated " + str(a["idx"]))
 		check(Game.boss_kills(a["idx"]) > 0, "boss kill counted " + str(a["idx"]))
 	check(Game.hearth_level() == 7, "hearth level 7, got %d" % Game.hearth_level())
+	Game.add_item("wood", 20)
 	check(Game.craft(_recipe("pick_1")) == 1, "bronze pick unlocked")
 	# requests
 	var q: Dictionary = Game.s["quests"][0]
