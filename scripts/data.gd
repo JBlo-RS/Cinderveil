@@ -220,7 +220,7 @@ const TIPS := [
 	"You can carry one weapon at a time: a sword, a bow or a staff. Swap at the bag to suit the fight.",
 	"Bosses stomp anyone who stands next to them too long. Hit, then step back.",
 	"Glowcaps can be eaten or planted in a planter to grow more.",
-	"The compass points at this ring's boss altar.",
+	"Boss altars are hidden. Explore each ring to find them. If one stays hidden long enough, Wick will mark it on your map.",
 	"Upgrade gear at the anvil. Every level adds 12% to its stats, forever.",
 	"Wick posts new requests at the hearth. They pay out well.",
 	"Waystones let you teleport between places you've built them.",
@@ -341,7 +341,7 @@ const SKILLS := [
 		"t": [["quick_bite", "Quick Bite", "clock", "t_bite", 6.0, "Fish bite {v}% faster"],
 			["steady_hands", "Steady Hands", "hand", "t_zone", 6.0, "The reel zone is {v}% wider"],
 			["lucky_lure", "Lucky Lure", "coins", "t_treasure", 2.0, "+{v}% chance to hook treasure"],
-			["waders", "Waders", "footprints", "t_wade", 10.0, "Water slows you {v}% less"],
+			["waders", "Waders", "footprints", "t_wade", 10.0, "Your boat moves {v}% faster"],
 			["rare_waters", "Rare Waters", "star", "t_rarefish", 3.0, "+{v}% chance of a rare fish"],
 			["double_catch", "Double Catch", "plus", "t_doublefish", 4.0, "{v}% chance to land two fish"],
 			["harpooner", "Harpooner", "bow-arrow", "t_harpoon", 4.0, "{v}% of your fishing power is added to ranged damage"],
@@ -493,6 +493,7 @@ static func _build_items() -> void:
 		"wall_brick": ["Stone Wall", "8a8078", "A sturdy wall."],
 		"floor_planks": ["Plank Floor", "b08050", "Creatures don't spawn on built floors."],
 		"floor_flag": ["Flagstone Floor", "9a9088", "Creatures don't spawn on built floors."],
+		"boat": ["Rowboat", "a0704a", "The only way across water. Face water and use it to launch it, then tap Board. Tap Shore beside land to step off. Hit it with your pickaxe to pick it back up."],
 	}
 	for k in places:
 		var d := {"n": places[k][0], "k": "place", "c": places[k][1], "d": places[k][2]}
@@ -602,6 +603,7 @@ static func _build_tiles() -> void:
 		_block("o2_%d" % r, _ore_block(BIOMES[r]["ore2"], r))
 	# the great hearth's dais fills the cells round the hearth itself
 	_block("hearth_part", {"kind": "hearth", "hp": 0.0, "tier": 99, "map": "ffb04a"})
+	_block("boat", {"kind": "boat", "solid": false, "hp": 2.0, "tier": 0, "drop": "boat", "map": "a0704a"})
 	for g in [["lava", "ff5a1a", true], ["water", "2a6a9a", false], ["ice", "a8d8f0", false], ["hearthstone", "6a5040", false],
 			["arena", "4a2a30", false], ["floor_planks", "7a5a3a", false], ["floor_flag", "6a6660", false]]:
 		_ground(g[0], {"map": g[1], "hurt": g[2]})
@@ -638,6 +640,7 @@ static func _build_recipes() -> void:
 	_r("floor_planks", 4, {"wood": 2}, "workbench")
 	_r("floor_flag", 4, {"stone": 3}, "workbench")
 	_r("door", 1, {"wood": 4}, "workbench")
+	_r("boat", 1, {"wood": 14, "fiber": 6}, "workbench")
 	_r("sword_0", 1, {"wood": 6}, "workbench")
 	_r("anvil", 1, {"bronze_bar": 6, "stone": 10}, "workbench")
 	_r("cookpot", 1, {"stone": 12, "bronze_bar": 2}, "workbench")

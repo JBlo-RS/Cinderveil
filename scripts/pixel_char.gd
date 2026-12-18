@@ -3,7 +3,7 @@ extends RefCounted
 ## chosen look. Big head, dot eyes, small body: a chibi delver.
 ##
 ## Template letters:
-##   S skin   E eye   R blush   H hair   C shirt   c sleeve (shirt in shadow)
+##   S skin   E eye   W eye glint   R blush   H hair   C shirt   c sleeve (shirt in shadow)
 ##   L belt   G buckle   P trousers   B boots   . nothing (layers: keep what is below)
 
 const W := 18
@@ -21,10 +21,10 @@ const HEAD_DOWN := [
 	"..SSSSSSSSSSSSSS..",
 	"..SSSSSSSSSSSSSS..",
 	"..SSSSSSSSSSSSSS..",
-	"..SSSESSSSSSESSS..",
-	"..SSSESSSSSSESSS..",
-	"..SSRSSSSSSSSRSS..",
-	"...SSSSSSSSSSSS...",
+	"..SSSSSSSSSSSSSS..",
+	"..SSEWSSSSSSEWSS..",
+	"..SSEESSSSSSEESS..",
+	"...RSSSSSSSSSSR...",
 	"....SSSSSSSSSS....",
 ]
 
@@ -55,10 +55,10 @@ const HEAD_SIDE := [
 	"...SSSSSSSSSSSSSS.",
 	"...SSSSSSSSSSSSSS.",
 	"...SSSSSSSSSSSSSS.",
-	"...SSSSSSSSSSSESS.",
-	"...SSSSSSSSSSSESS.",
-	"...SSSSSSSSSSRSSS.",
-	"....SSSSSSSSSSSS..",
+	"...SSSSSSSSSSSSSS.",
+	"...SSSSSSSSSSEWSS.",
+	"...SSSSSSSSSSEESS.",
+	"....SSSSSSSSSRSS..",
 	".....SSSSSSSSSS...",
 ]
 
@@ -195,7 +195,7 @@ const HAIR_DOWN := [
 	, ".HHHHHHHHHHHHHHHH."
 	, ".HHHHHHHHHHHHHHHH."
 	, ".HHH.HHH..HHH.HHH."
-	, ".HH...H....H...HH."
+	, ".HH............HH."
 	, ".HH............HH."
 	, "..H............H.."
 ]
@@ -389,6 +389,8 @@ static func build(look: Dictionary, dir: String, f: int) -> Image:
 						c = _shade(skin)
 					elif lf == "." and up == ".":
 						c = _light(skin)
+				"W":
+					c = Color("fff8f0") # a glint so the eyes read as eyes
 				"E":
 					c = EYE
 				"H":

@@ -363,7 +363,7 @@ func _draw_hud() -> void:
 		var dc: float = play.dash_cd
 		_round_btn(dodge_c(), 46, "footprints", Color(0.16, 0.11, 0.09, 0.85) if dc <= 0.0 else Color(0.1, 0.07, 0.06, 0.6), press_fx.has("dodge"), "")
 		if play.interact_kind != "":
-			var names := {"station": "Use", "chest": "Open", "cache": "Open", "hearth": "Hearth", "waystone": "Travel", "altar": "Altar", "planter": "Tend"}
+			var names := {"station": "Use", "chest": "Open", "cache": "Open", "hearth": "Hearth", "waystone": "Travel", "altar": "Altar", "planter": "Tend", "boat": "Board", "shore": "Shore"}
 			var k: String = play.interact_kind
 			var label: String = names.get(k, "Use")
 			if k == "station":
@@ -419,13 +419,13 @@ func _compass_target(ring: int) -> Vector2i:
 	# point at the first unbeaten altar at or below the current ring
 	for a in w.arenas:
 		if a["idx"] <= r and Game.boss_kills(a["idx"]) == 0:
-			return a["c"]
+			return a["c"] if Game.altar_known(a) else Vector2i(999999, 0)
 	if ring == D.BIOMES.size() - 1:
 		var best := Vector2i(999999, 0)
 		var bd := 1e9
 		var me: Vector2i = play.tile_of(play.pp)
 		for a in w.arenas:
-			if a["idx"] >= 100:
+			if a["idx"] >= 100 and Game.altar_known(a):
 				var d := (Vector2(a["c"]) - Vector2(me)).length()
 				if d < bd:
 					bd = d

@@ -218,16 +218,29 @@ static func draw_hearth(ci: CanvasItem, at: Vector2, k: float, t: float, level: 
 		ci.draw_rect(Rect2(sp, Vector2(3, 3) * k), gc)
 		ci.draw_rect(Rect2(sp + Vector2(0, 2) * k, Vector2(3, 1) * k), gc.darkened(0.3))
 		ci.draw_rect(Rect2(sp, Vector2(k, k)), gc.lightened(0.7))
-	# the fire
-	var f := tex("res://art/obj/hearth_fire_%d.png" % (int(t * 9.0) % 6))
+	# the fire grows as shards come home; with all seven it becomes the white-gold Sunfire
+	var fi := int(t * 9.0) % 6
+	var sun := level >= 7
+	var f: Texture2D
+	if sun:
+		f = tex("res://art/obj/hearth_sun_%d.png" % fi)
+	else:
+		f = tex("res://art/obj/hearth_fire_%d_%d.png" % [0 if level < 2 else (1 if level < 5 else 2), fi])
+	if sun:
+		# a pillar of light rising out of the bowl
+		for j in 6:
+			var w := (16.0 - j * 2.0) * k
+			var a := (0.05 + 0.025 * j) * (0.85 + 0.15 * sin(t * 2.0))
+			ci.draw_rect(Rect2(Vector2(fire_c.x - w * 0.5, o.y - 400.0 * k), Vector2(w, 400.0 * k + 36.0 * k)), Color(1.0, 0.92, 0.7, a))
 	if f:
-		ci.draw_texture_rect(gl, Rect2(fire_c - Vector2(34, 36) * k * pulse, Vector2(68, 72) * k * pulse), false, Color(1.0, 0.75, 0.35, heat * 0.5))
+		var fg := Color(1.0, 0.92, 0.7, 0.55) if sun else Color(1.0, 0.75, 0.35, heat * 0.5)
+		ci.draw_texture_rect(gl, Rect2(fire_c - Vector2(34, 36) * k * pulse, Vector2(68, 72) * k * pulse), false, fg)
 		ci.draw_texture_rect(f, Rect2(o + Vector2(13, -28) * k, Vector2(f.get_width(), f.get_height()) * k), false)
 	var fr := tex("res://art/obj/hearth_front.png")
 	if fr:
 		ci.draw_texture_rect(fr, Rect2(o, Vector2(fr.get_width(), fr.get_height()) * k), false)
 	# sparks drifting up out of the fire
-	for i in 18:
+	for i in (18 if level >= 2 else 8):
 		var ph := fmod(t * (0.3 + 0.04 * (i % 5)) + i * 0.137, 1.0)
 		var sx := 44.0 + sin(i * 2.4) * 17.0 * (1.0 - ph * 0.5) + sin(t * 1.3 + i) * 4.0 * ph
 		var sy := 30.0 - ph * 80.0

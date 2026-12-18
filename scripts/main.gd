@@ -46,13 +46,21 @@ func _title() -> void:
 	l.add_theme_color_override("font_color", U.MUT)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
-	# update notice, top right
+	# update notice, bottom right
 	var up := VBoxContainer.new()
 	up.anchor_left = 1.0
 	up.anchor_right = 1.0
-	up.offset_left = -330.0
-	up.offset_right = -24.0
-	up.offset_top = 20.0
+	# keep clear of rounded corners and camera cut-outs, and grow leftwards so long
+	# text never pushes the button off the screen
+	var inset: float = 28.0 + U.safe_lr(title).y
+	up.offset_left = -360.0 - inset
+	up.offset_right = -inset
+	up.anchor_top = 1.0
+	up.anchor_bottom = 1.0
+	up.offset_bottom = -24.0
+	up.offset_top = -24.0
+	up.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	up.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	up.alignment = BoxContainer.ALIGNMENT_END
 	title.add_child(up)
 	var vl := Label.new()
@@ -63,8 +71,9 @@ func _title() -> void:
 	vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	up.add_child(vl)
 	var ub := _button("Update", Color("6ad08a"))
-	ub.custom_minimum_size = Vector2(300, 56)
-	ub.add_theme_font_size_override("font_size", 26)
+	ub.custom_minimum_size = Vector2(360, 60)
+	ub.add_theme_font_size_override("font_size", 24)
+	ub.clip_text = true
 	ub.visible = false
 	ub.pressed.connect(func(): Updater.download())
 	up.add_child(ub)

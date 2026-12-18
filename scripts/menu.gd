@@ -1052,10 +1052,18 @@ func _hearth() -> Control:
 	var goal := ""
 	if hl < 7:
 		var B: Dictionary = D.BIOMES[hl]
-		goal = "Next: defeat %s in %s. The red arrow on your minimap points to its altar." % [D.BOSSES[B["boss"]]["n"], B["n"]]
+		goal = "Next: find and defeat %s, whose altar is hidden somewhere in %s. Explore to find it. If it stays hidden a long while, Wick will sense the way and mark it for you." % [D.BOSSES[B["boss"]]["n"], B["n"]]
+		if Game.altar_known(Game.world.arenas[hl]):
+			goal = "Next: defeat %s in %s. The red arrow on your minimap points to its altar." % [D.BOSSES[B["boss"]]["n"], B["n"]]
 	else:
 		goal = "The sun-ember is whole. Explore the Beyond and wake echo altars for greater rewards."
 	v.add_child(_lbl(goal, 19, U.INK, "body", true))
+	var gift := "Every shard makes the fire bigger and gives you +15 max health (now +%d). The hearth's light and its safe ring, where creatures can't appear, grow wider, and new recipes unlock." % (hl * 15)
+	if hl >= 7:
+		gift += "\n\nThe Sunfire burns: the Sunfire Blessing gives you +%d%% to all stats, for good." % int(Game.SUNFIRE_ALL)
+	else:
+		gift += "\n\nReturn all seven and the hearth becomes the Sunfire, with a blessing of +%d%% to all stats." % int(Game.SUNFIRE_ALL)
+	v.add_child(_lbl(gift, 17, U.MUT, "body", true))
 	if ctx.get("at_hearth", false):
 		v.add_child(_btn("Rest by the fire (full heal)", func():
 			play.hp = Game.stats()["maxhp"]
@@ -1540,7 +1548,7 @@ func _draw_map() -> void:
 	map_view.draw_circle(origin + Vector2(0.5, 0.5) * z, maxf(5.0, z), Color("ffb04a"))
 	for a in w.arenas:
 		var c: Vector2i = a["c"]
-		if not w.was_seen(c.x, c.y) and not (a["idx"] < 100 and a["idx"] <= Game.hearth_level()):
+		if not Game.altar_known(a):
 			continue
 		var p := origin + (Vector2(c) + Vector2(0.5, 0.5)) * z
 		var done := Game.boss_kills(a["idx"]) > 0

@@ -7,6 +7,7 @@ const SAVE := "user://cinderveil.json"
 const INV := 36
 const HOT := 6
 const CHEST := 30
+const SUNFIRE_ALL := 10.0 # % to all stats once the hearth is whole
 const EQ_SLOTS := ["pick", "sword", "ranged", "helm", "chest", "boots", "lantern", "charm1", "charm2", "legs", "shield"]
 
 signal changed
@@ -53,7 +54,7 @@ func fresh(seed: int) -> Dictionary:
 		"eq": {"pick": {"id": "pick_0", "n": 1, "lv": 0}}, "sel": 0, "bosses": {}, "echo": {}, "sk": sk, "relics": [],
 		"quests": [], "qdone": 0, "buff": {}, "story": {}, "pending": ["intro"], "st": {}, "rings": [0],
 		"settings": {"sfx": true, "music": true, "vib": true, "shake": true}, "world": {},
-		"food": 100.0, "look": {}, "bg": "",
+		"food": 100.0, "look": {}, "bg": "", "hunt": {}, "boat": false,
 	}
 
 
@@ -444,8 +445,10 @@ func stats() -> Dictionary:
 			if m["id"] == b.get("id"):
 				for k in m["buff"]:
 					f[k] = float(f.get(k, 0.0)) + float(m["buff"][k]) * (1.0 + float(f.get("t_buffpow", 0.0)) / 100.0)
-	var all: float = f["allp"]
 	var hl := hearth_level()
+	if hl >= 7:
+		f["allp"] += SUNFIRE_ALL # the Sunfire Blessing
+	var all: float = f["allp"]
 	var out := f.duplicate()
 	out["maxhp"] = (100.0 + f["maxhp"] + hl * 15.0) * (1.0 + (all + float(f.get("t_hpp", 0.0))) / 100.0)
 	out["armor"] = f["armor"] * (1.0 + (f["armorp"] + all) / 100.0)
@@ -577,6 +580,30 @@ func skill_lv(skill: String) -> int:
 
 
 # ---------------- hearth & bosses ----------------
+
+# ---------------- hidden altars ----------------
+# Boss altars aren't marked until you find them. If one stays hidden long enough
+# (time spent in its ring or deeper), Wick senses the way and marks it.
+
+## Seconds of searching before Wick marks a ring's altar: 30 min, then 30 more per ring.
+static func hunt_need(idx: int) -> float:
+	return 1800.0 * (idx + 1)
+
+
+func hunt_time(idx: int) -> float:
+	return float(s["hunt"].get(str(idx), 0.0))
+
+
+func altar_hinted(idx: int) -> bool:
+	return idx < 100 and hunt_time(idx) >= hunt_need(idx)
+
+
+## Whether this altar shows on the map and compass.
+func altar_known(a: Dictionary) -> bool:
+	var idx: int = a["idx"]
+	var c: Vector2i = a["c"]
+	return boss_kills(idx) > 0 or altar_hinted(idx) or world.was_seen(c.x, c.y)
+
 
 func hearth_level() -> int:
 	var n := 0

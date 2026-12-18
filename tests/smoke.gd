@@ -365,6 +365,31 @@ func _ready() -> void:
 	for id in ["rod_1", "rod_5", "tome_1", "tome_4", "staff_1", "staff_8", "blast_charge", "fire_flask", "fish_skewer"]:
 		check(ART.item(id) != null, id + " has art")
 	check(ART.minion(Color.RED) != null, "familiar sprite")
+	# boats: water needs one, and a boat can't leave the water
+	var boat_c := Vector2i(40, 40)
+	var boat_g := D.gid("water")
+	var boat_old: Array = []
+	for bdx in range(0, 4):
+		var boat_cell := boat_c + Vector2i(bdx, 0)
+		boat_old.append([boat_cell, play.world.ground(boat_cell.x, boat_cell.y), play.world.block(boat_cell.x, boat_cell.y)])
+		play.world.set_block(boat_cell.x, boat_cell.y, 0)
+		play.world.set_ground(boat_cell.x, boat_cell.y, boat_g if bdx >= 2 else D.gid("floor_planks"))
+	play.in_boat = false
+	check(play._blocked(boat_c.x + 2, boat_c.y, true) and not play._blocked(boat_c.x, boat_c.y, true), "water blocks you without a boat")
+	play.in_boat = true
+	check(not play._blocked(boat_c.x + 2, boat_c.y, true) and play._blocked(boat_c.x, boat_c.y, true), "a boat stays on the water")
+	play.in_boat = false
+	check(ART.obj("boat", 0, 0) != null and Game.item("boat")["k"] == "place", "rowboat item and art")
+	for bog in boat_old:
+		play.world.set_ground(bog[0].x, bog[0].y, bog[1])
+		play.world.set_block(bog[0].x, bog[0].y, bog[2])
+	# hidden altars: unknown at first, marked after enough searching
+	var boat_hunt: Dictionary = Game.s["hunt"].duplicate()
+	Game.s["hunt"] = {}
+	check(not Game.altar_hinted(0), "altars start hidden")
+	Game.s["hunt"]["0"] = Game.hunt_need(0) + 1.0
+	check(Game.altar_hinted(0) and Game.altar_known(play.world.arenas[0]), "Wick marks an altar after a long search")
+	Game.s["hunt"] = boat_hunt
 	# live systems
 	play.mobs.clear()
 	play.hazards.clear()

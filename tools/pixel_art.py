@@ -1332,6 +1332,24 @@ def block(kind):
 
 # ---------------------------------------------------------------- buildable objects (drawn standing in a 16px tile)
 
+def o_boat():
+    """A little rowboat, seen from the side and a touch above."""
+    c = Cv(22, 11)
+    c.art(0, 0, [
+        "......................",
+        "kk..................kk",
+        "kwkkkkkkkkkkkkkkkkkkwk",
+        ".kwWWWWWWWWWWWWWWWWwk.",
+        ".kwddddhdddddhddddwwk.",
+        "..kwwwwwwwwwwwwwwwwk..",
+        "..kwwwwwwwwwwwwwwwwk..",
+        "...kddddddddddddddk...",
+        "....kddddddddddddk....",
+        ".....kkkkkkkkkkkk.....",
+        "......................"], {"w": ("w", 2), "W": ("w", 1), "d": ("w", 3), "h": ("w", 4), "k": ("k", 3)})
+    return c
+
+
 def o_chest(gold=False):
     c = Cv(16, 14)
     c.art(0, 0, [
@@ -1650,7 +1668,7 @@ def o_pot():
 # ---- the great hearth: a tiered stone dais ringed by seven shard stones, a bronze
 # brazier on a pillar, and a big fire drawn as separate animated frames on top.
 # scripts/art.gd draw_hearth() puts the parts together and lights the shard sockets.
-HW, HH = 88, 100
+HW, HH = 88, 106
 HCX = 44.0
 # tiers (centre y of the top surface, rx, ry, face height)
 H_T1 = (84.0, 42.0, 11.5, 5)
@@ -1796,16 +1814,24 @@ def hearth_front(b):
                 im.putpixel((x, y + dy), q)
     return im
 
-def hearth_fire(f, n=6):
-    """Big rolling flame. f = frame index."""
+# fire sizes as the shards come home: (height, width)
+FIRE_SIZES = [(0.36, 0.62), (0.68, 0.84), (1.0, 1.0)]
+P_SUNFIRE = [(255, 255, 255), (255, 250, 222), (255, 232, 150), (255, 196, 92), (236, 140, 60)]
+
+
+def hearth_fire(f, n=6, size=2):
+    """Big rolling flame. f = frame index, size = index into FIRE_SIZES."""
     FW, FH = 62, 66
+    hs, ws = FIRE_SIZES[size]
     c = Cv(FW, FH)
     cx = FW / 2
     ph = f / n * math.tau
     for y in range(FH):
         for x in range(FW):
-            u = (x + 0.5 - cx) / 25.0
-            v = (FH - y - 0.5) / FH  # 0 at the base, 1 at the top
+            u = (x + 0.5 - cx) / (25.0 * ws)
+            v = (FH - y - 0.5) / (FH * hs)  # 0 at the base, 1 at the top
+            if v > 0.98:
+                continue
             wob = 0.12 * math.sin(v * 9.0 - ph * 2 + u * 2) + 0.07 * math.sin(v * 17 + ph * 3)
             width = (1.0 - v) ** 0.85 * (0.95 + 0.25 * math.sin(v * 5 - ph)) 
             d = abs(u + wob * v * 2.0) / max(0.01, width)
@@ -1856,7 +1882,9 @@ def hearth_parts():
     b = o_hearth().render(HEARTH_PAL)
     out = {"hearth_front": hearth_front(b), "hearth_ember": hearth_ember().render(HEARTH_PAL)}
     for f in range(6):
-        out["hearth_fire_%d" % f] = hearth_fire(f).render(HEARTH_PAL, outline=False)
+        for sz in range(3):
+            out["hearth_fire_%d_%d" % (sz, f)] = hearth_fire(f, size=sz).render(HEARTH_PAL, outline=False)
+        out["hearth_sun_%d" % f] = hearth_fire(f, size=2).render(dict(HEARTH_PAL, fl=P_SUNFIRE), outline=False)
     return out
 
 
@@ -1868,6 +1896,7 @@ def objects():
                       ped=ramp("5e5660"), bowl=ramp("7a4a30"), gold=ramp("d09a3a"), coal=ramp("3a2a28"))
     out = {}
     out["chest"] = (o_chest(), dict(pal, h=ramp("6a6878")))
+    out["boat"] = (o_boat(), dict(pal, w=ramp("9a6238"), k=ramp("4a2c1c")))
     out["cache"] = (o_chest(True), dict(pal, w=ramp("8a3a30"), h=ramp("e8b040")))
     out["workbench"] = (o_workbench(), dict(pal, h=ramp("9aa0aa")))
     out["furnace"] = (o_furnace(), pal)
@@ -2077,12 +2106,12 @@ def make_icon():
     crop = full.crop((6, 6, 42, 42)).resize((180, 180), Image.NEAREST)
     leg = Image.new("RGBA", (192, 192), (0, 0, 0, 0))
     mask = Image.new("L", (192, 192), 0)
-    r = 40
+    # a squircle like most launchers use, so it never shows square corners
     for y in range(192):
         for x in range(192):
-            cx = min(max(x, r), 191 - r)
-            cy = min(max(y, r), 191 - r)
-            if math.hypot(x - cx, y - cy) <= r:
+            u = abs((x + 0.5) / 96.0 - 1.0)
+            v = abs((y + 0.5) / 96.0 - 1.0)
+            if u ** 3.2 + v ** 3.2 <= 1.0:
                 mask.putpixel((x, y), 255)
     big = crop.resize((192, 192), Image.NEAREST)
     leg.paste(big, (0, 0), mask)

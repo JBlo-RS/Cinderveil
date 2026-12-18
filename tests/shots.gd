@@ -50,10 +50,14 @@ func _ready() -> void:
 	get_window().size = Vector2i(1280, 720)
 	Game.no_save = true
 	Game.new_game(4242)
+	# show the update button as a phone would see it
+	Updater.state = "available"
+	Updater.latest = "1.8.0"
 	var m := MAIN.new()
 	add_child(m)
 	await frames(30)
 	await snap("title")
+	Updater.state = "idle"
 	m.queue_free()
 	var cr := preload("res://scripts/creator.gd").new()
 	add_child(cr)
@@ -81,7 +85,25 @@ func _ready() -> void:
 	play.pp = Vector2(3.6, 3.4) * D.TS
 	await frames(30)
 	await snap("hearth_lit")
+	for i in 7:
+		Game.s["bosses"][str(i)] = 1
+	play.pp = Vector2(0.6, 4.2) * D.TS
+	await frames(30)
+	await snap("hearth_whole")
 	Game.s["bosses"] = bk
+	# a rowboat on a little pond
+	for yy in range(5, 10):
+		for xx in range(5, 12):
+			play.world.set_block(xx, yy, 0)
+			play.world.set_ground(xx, yy, D.gid("water"))
+	play.world.set_block(9, 8, D.bid("boat"))
+	play.in_boat = true
+	play.face = Vector2(1, 0)
+	play.pp = Vector2(7.5, 6.5) * D.TS
+	play._update_chunks(true)
+	await frames(20)
+	await snap("boat")
+	play.in_boat = false
 	play.pp = Vector2(0.5, 2.6) * D.TS
 	await frames(10)
 	# give some kit so the HUD has things in it

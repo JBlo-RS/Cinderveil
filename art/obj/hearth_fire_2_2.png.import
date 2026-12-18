@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4t7e35ttpph7"
-path="res://.godot/imported/hearth_fire_3.png-de1ec045bb7ccb1ed17f36d3f882bbf6.ctex"
+uid="uid://74yv71o6isrl"
+path="res://.godot/imported/hearth_fire_2_2.png-dc6755692bec955e5ac51a524791985c.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://art/obj/hearth_fire_3.png"
-dest_files=["res://.godot/imported/hearth_fire_3.png-de1ec045bb7ccb1ed17f36d3f882bbf6.ctex"]
+source_file="res://art/obj/hearth_fire_2_2.png"
+dest_files=["res://.godot/imported/hearth_fire_2_2.png-dc6755692bec955e5ac51a524791985c.ctex"]
 
 [params]
 

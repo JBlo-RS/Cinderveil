@@ -150,6 +150,7 @@ var aim_cell := Vector2i.ZERO
 var aim_ok := false
 var place_cell := Vector2i.ZERO
 var place_ok := false
+var in_boat := false # rowing: water is open, land is not
 var interact_cell := Vector2i(999999, 0)
 var interact_kind := ""
 
@@ -217,7 +218,9 @@ func _ready() -> void:
 	add_child(menu)
 	var p: Array = Game.s["pos"]
 	pp = Vector2(float(p[0]), float(p[1]))
+	in_boat = bool(Game.s.get("boat", false)) or _on_water(pp)
 	if _box_hits(pp, PR * TS, true):
+		in_boat = false
 		pp = Vector2(0.5, 2.6) * TS
 	hp = clampf(float(Game.s.get("hp", 100.0)), 1.0, Game.stats()["maxhp"])
 	cam.position = pp
@@ -290,6 +293,7 @@ func _process(delta: float) -> void:
 	var dt := minf(delta, 0.05)
 	t_total += dt
 	Game.s["time"] = float(Game.s["time"]) + dt
+	_hunt(dt)
 	var st := Game.stats()
 	if dead_t > 0.0:
 		dead_t -= dt
@@ -344,6 +348,7 @@ func _process(delta: float) -> void:
 	else:
 		cam.offset = Vector2.ZERO
 	Game.s["pos"] = [pp.x, pp.y]
+	Game.s["boat"] = in_boat
 	Game.s["hp"] = hp
 	ent_layer.queue_redraw()
 	fx_layer.queue_redraw()
@@ -402,6 +407,23 @@ func _exit_tree() -> void:
 	if light_task != -1:
 		WorkerThreadPool.wait_for_task_completion(light_task)
 		light_task = -1
+
+
+## Time spent looking for the current boss's altar; after a while Wick marks it.
+func _hunt(dt: float) -> void:
+	var hl := Game.hearth_level()
+	if hl >= D.BIOMES.size() - 1 or cur_ring < hl or dead_t > 0.0:
+		return
+	var a: Dictionary = world.arenas[hl]
+	if Game.altar_known(a) and not Game.altar_hinted(hl):
+		return
+	var k := str(hl)
+	var before := Game.hunt_time(hl)
+	Game.s["hunt"][k] = before + dt
+	if before < Game.hunt_need(hl) and before + dt >= Game.hunt_need(hl):
+		var bn: String = D.BOSSES[D.BIOMES[hl]["boss"]]["n"]
+		hud.banner("Wick senses the way", "%s's altar is marked on your map" % bn)
+		Sfx.play("relic")
 
 
 func _ring_check() -> void:
@@ -473,8 +495,8 @@ func _player(dt: float, st: Dictionary) -> void:
 	if food <= 0.0:
 		spd *= 0.85
 	var gnd: Dictionary = D.GROUNDS[world.ground(floori(pp.x / TS), floori(pp.y / TS))]
-	if gnd["id"] == "water":
-		spd *= 0.6 + 0.4 * minf(float(st.get("t_wade", 0.0)), 100.0) / 100.0
+	if in_boat:
+		spd *= 1.0 + minf(float(st.get("t_wade", 0.0)), 100.0) / 100.0
 	elif gnd["id"] == "ice":
 		spd *= 1.25
 	if dash_t > 0.0:
@@ -519,12 +541,25 @@ func _aim() -> void:
 	# interactables within reach
 	interact_kind = ""
 	var best := 99.0
+	if in_boat:
+		# step ashore onto the nearest open land
+		for y in range(-1, 2):
+			for x in range(-1, 2):
+				var c := me + Vector2i(x, y)
+				if _water(c) or world.solid(c.x, c.y) or D.GROUNDS[world.ground(c.x, c.y)].get("hurt", false):
+					continue
+				var d := (Vector2(c) + Vector2(0.5, 0.5) - pp / TS).length()
+				if d < 1.6 and d < best:
+					best = d
+					interact_cell = c
+					interact_kind = "shore"
+		return
 	for y in range(-2, 3):
 		for x in range(-2, 3):
 			var c := me + Vector2i(x, y)
 			var B: Dictionary = D.BLOCKS[world.block(c.x, c.y)]
 			var k: String = B["kind"]
-			if not k in ["station", "chest", "cache", "hearth", "waystone", "altar", "planter"]:
+			if not k in ["station", "chest", "cache", "hearth", "waystone", "altar", "planter", "boat"]:
 				continue
 			if k == "planter":
 				var m: Dictionary = world.meta.get(c, {})
@@ -802,10 +837,22 @@ func use_item() -> void:
 		"tome":
 			_summon(I)
 		"place":
+			if I["place"] == "boat":
+				if in_boat:
+					return
+				var bc := tile_of(pp + face * TS)
+				if not _water(bc) or world.block(bc.x, bc.y) != 0:
+					hud.toast("Face open water to launch the boat.", U.MUT)
+					return
+				world.set_block(bc.x, bc.y, D.bid("boat"))
+				_consume(i)
+				Sfx.play("place")
+				hud.toast("Tap Board to climb in.", U.MUT)
+				return
 			if I.has("floor"):
 				var c := tile_of(pp + face * TS)
 				var g := D.gid(I["floor"])
-				if world.ground(c.x, c.y) != g and not world.solid(c.x, c.y):
+				if world.ground(c.x, c.y) != g and not world.solid(c.x, c.y) and not _water(c):
 					world.set_ground(c.x, c.y, g)
 					_consume(i)
 					Sfx.play("place")
@@ -903,6 +950,22 @@ func interact() -> void:
 		return
 	var c := interact_cell
 	match interact_kind:
+		"boat":
+			world.set_block(c.x, c.y, 0)
+			in_boat = true
+			pp = (Vector2(c) + Vector2(0.5, 0.5)) * TS
+			Sfx.play("place")
+			return
+		"shore":
+			var here := tile_of(pp)
+			if world.block(here.x, here.y) == 0:
+				world.set_block(here.x, here.y, D.bid("boat"))
+			else:
+				Game.add_item("boat", 1)
+			in_boat = false
+			pp = (Vector2(c) + Vector2(0.5, 0.5)) * TS
+			Sfx.play("place")
+			return
 		"planter":
 			var m: Dictionary = world.meta.get(c, {})
 			if m.has("crop"):
@@ -926,6 +989,7 @@ func interact() -> void:
 
 func teleport(to: Vector2) -> void:
 	pp = to
+	_leave_boat()
 	cam.position = pp
 	cam.reset_smoothing()
 	_update_chunks(true)
@@ -1020,7 +1084,25 @@ func _blocked(x: int, y: int, player: bool) -> bool:
 	var B: Dictionary = D.BLOCKS[world.block(x, y)]
 	if B["solid"]:
 		return true
-	return not player and B["kind"] == "door"
+	if player:
+		# water needs a boat, and a boat can't leave the water
+		return _water(Vector2i(x, y)) != in_boat
+	return B["kind"] == "door"
+
+
+func _water(c: Vector2i) -> bool:
+	return D.GROUNDS[world.ground(c.x, c.y)]["id"] == "water"
+
+
+func _on_water(p: Vector2) -> bool:
+	return _water(tile_of(p))
+
+
+## Teleporting or dying out of a boat puts it back in your bag.
+func _leave_boat() -> void:
+	if in_boat:
+		in_boat = false
+		Game.add_item("boat", 1)
 
 
 func _move_box(p: Vector2, d: Vector2, r: float, player: bool) -> Vector2:
@@ -2274,7 +2356,13 @@ func _draw_player(ci: CanvasItem) -> void:
 	var look: Dictionary = Game.s.get("look", ART.LOOK)
 	var t: Texture2D = ART.player(look, dir, frame)
 	var foot := pp + Vector2(0, PR * TS * 1.1)
-	_shadow(ci, foot, PR * TS * 0.9)
+	var boat_tex: Texture2D = ART.obj("boat", 0, 0) if in_boat else null
+	if boat_tex:
+		# sit low in the hull, bobbing on the water
+		var bob := roundf(sin(t_total * 3.0) * 1.0) * P
+		foot = pp + Vector2(0, -P * 1.0 + bob)
+	else:
+		_shadow(ci, foot, PR * TS * 0.9)
 	var flip := dir == "side" and face.x < 0.0
 	var col := Color(1, 1, 1, 0.45 if iframe > 0.0 and fmod(t_total, 0.16) < 0.08 else 1.0)
 	if dash_t > 0.0:
@@ -2293,6 +2381,8 @@ func _draw_player(ci: CanvasItem) -> void:
 		_draw_swing(ci, tool_tex, hand)
 	if t:
 		_sprite(ci, t, foot, flip, col)
+	if boat_tex:
+		_sprite(ci, boat_tex, foot + Vector2(0, P * 7.0), face.x < 0.0, Color.WHITE)
 	if swinging and not behind:
 		_draw_swing(ci, tool_tex, hand)
 
