@@ -16,6 +16,8 @@ var rail: HBoxContainer
 var body: Control
 var dlg: Control
 var tab := "bag"
+var upd_lbl: Label
+var upd_btn: Button
 var ctx := {}
 var sel := -1 # selected bag slot, or -100-i for equipment
 var sk_sel := "mining" # skill shown in the talent tree
@@ -40,6 +42,15 @@ var dragged := false # the last touch scrolled a list, so it is not a tap
 func _ready() -> void:
 	layer = 10
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	# keep the Updates section live while it's on screen
+	Updater.changed.connect(func():
+		if root.visible and tab == "settings":
+			_build())
+	Updater.progress.connect(func(_f: float):
+		if is_instance_valid(upd_lbl):
+			upd_lbl.text = "Version %s.  %s" % [Updater.version(), Updater.status_text()]
+		if is_instance_valid(upd_btn):
+			upd_btn.text = Updater.button_text())
 	root = Control.new()
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.visible = false
@@ -1585,17 +1596,15 @@ func _settings() -> Control:
 	var uh := HBoxContainer.new()
 	uh.add_theme_constant_override("separation", 12)
 	var ul := _lbl("Version %s.  %s" % [Updater.version(), Updater.status_text()], 18, U.INK, "body", true)
+	upd_lbl = ul
 	uh.add_child(ul)
-	if Updater.state == "available":
-		uh.add_child(_btn("Download %s" % Updater.latest, func(): Updater.download(), Color("6ad08a"), true, 220))
+	if Updater.state in ["available", "downloading", "ready"]:
+		upd_btn = _btn(Updater.button_text(), func(): Updater.download(), Color("6ad08a"), Updater.state != "downloading", 240)
+		uh.add_child(upd_btn)
 	else:
-		uh.add_child(_btn("Check now", func():
-			if not Updater.changed.is_connected(_build):
-				Updater.changed.connect(_build, CONNECT_ONE_SHOT)
-			Updater.check()
-			_build(), Color(1, 1, 1, 0.12), Updater.state != "checking", 170))
+		uh.add_child(_btn("Check now", func(): Updater.check(), Color(1, 1, 1, 0.12), Updater.state != "checking", 170))
 	v.add_child(uh)
-	v.add_child(_lbl("Updates download in your browser. Open the file when it finishes and tap Install; your world is kept.", 16, U.MUT, "body", true))
+	v.add_child(_lbl("Updates download inside the game, then Android asks you to install. The first time, Android may ask you to allow installs from Cinderveil: turn that on and go back. Your world is kept.", 16, U.MUT, "body", true))
 	v.add_child(_lbl("How to play", 22, U.GOLD, "display"))
 	v.add_child(_lbl("Drag on the left half of the screen to move. Hold the big button to fight creatures in reach, or mine the wall you're facing. The hand button uses your selected hotbar item: place it, eat it, or drink it. The footprints button dodges. You fight with one weapon at a time (a sword, a bow or a staff), and every creature is weak to one style and resists another: green damage numbers mean you hit its weakness. When you're next to a station, chest or the hearth, a gold button appears to open it.", 18, U.INK, "body", true))
 	for t in D.TIPS:

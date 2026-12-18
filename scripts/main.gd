@@ -60,6 +60,7 @@ func _title() -> void:
 	vl.add_theme_font_size_override("font_size", 16)
 	vl.add_theme_color_override("font_color", U.DIM)
 	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	vl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	up.add_child(vl)
 	var ub := _button("Update", Color("6ad08a"))
 	ub.custom_minimum_size = Vector2(300, 56)
@@ -69,13 +70,19 @@ func _title() -> void:
 	up.add_child(ub)
 	var show := func():
 		vl.text = "Version %s" % Updater.version()
-		if Updater.state == "available":
+		if Updater.state in ["available", "downloading", "ready"]:
 			vl.text = "Version %s is out! You have %s." % [Updater.latest, Updater.version()]
-			ub.text = "Download update"
-		ub.visible = Updater.state == "available"
+			if Updater.error != "":
+				vl.text = Updater.error
+			ub.text = Updater.button_text()
+			ub.disabled = Updater.state == "downloading"
+		ub.visible = Updater.state in ["available", "downloading", "ready"]
 	Updater.changed.connect(func():
 		if is_instance_valid(ub):
 			show.call())
+	Updater.progress.connect(func(_f: float):
+		if is_instance_valid(ub):
+			ub.text = Updater.button_text())
 	show.call()
 	if Updater.state == "idle" and DisplayServer.get_name() != "headless":
 		Updater.check()
