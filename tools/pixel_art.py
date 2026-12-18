@@ -597,6 +597,59 @@ def ore(metal):
     return c
 
 
+def coal():
+    c = Cv()
+    # a little heap of black lumps with glassy glints
+    c.art(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        "................",
+        ".......444......",
+        "......43322.....",
+        "......332221....",
+        "...4432221100...",
+        "..433221100000..",
+        "..3322111.4432..",
+        ".33221100433221.",
+        ".2221100332211..",
+        "..11000.211100..",
+        "................",
+        "................"], {d: ("m", 4 - int(d)) for d in "01234"})
+    return c
+
+
+def meteorite():
+    c = Cv()
+    # a pitted dark space rock with bright metal showing through
+    c.art(0, 0, [
+        "................",
+        "................",
+        "................",
+        ".....hhhhh......",
+        "....hhhhhhhh....",
+        "...hhhhhhhhhh...",
+        "..hhhhhhhhhhhh..",
+        "..hhhhhhhhhhhh..",
+        ".hhhhhhhhhhhhhh.",
+        ".hhhhhhhhhhhhhh.",
+        ".hhhhhhhhhhhhh..",
+        "..hhhhhhhhhhhh..",
+        "...hhhhhhhhhh...",
+        ".....hhhhhh.....",
+        "................",
+        "................"], {"h": ("h", None)})
+    for (x0, y0, pat) in [(5, 5, ["34", "23"]), (9, 7, [".4.", "342", ".2."]), (4, 10, ["32"]), (10, 11, ["3"])]:
+        for j, row in enumerate(pat):
+            for i, ch in enumerate(row):
+                if ch != ".":
+                    c.put(x0 + i, y0 + j, "m", 4 - int(ch))
+    for (x, y) in [(7, 9), (11, 4), (3, 8)]:
+        c.put(x, y, "h", 4)
+    return c
+
+
 def bar(metal):
     c = Cv()
     # a brick-shaped ingot seen from the front and above
@@ -1664,8 +1717,10 @@ def objects():
 
 # ---------------------------------------------------------------- the item list (mirrors scripts/data.gd)
 
-METALS = [("copper", "e0874e"), ("iron", "b8c0c8"), ("emberite", "ff6a2a"), ("silverine", "c4ecff"),
-          ("aurum", "ffcc4d"), ("froststeel", "7fd0ff"), ("voidglass", "a678ff"), ("starsteel", "fff0b0")]
+METALS = [("bronze", "c8894a"), ("iron", "8e949c"), ("steel", "c8d4e0"), ("cobalt", "3f6fd8"),
+          ("mithril", "8fe0e8"), ("adamant", "4fb06a"), ("orichalcum", "e8a040"), ("starmetal", "fff0b0")]
+ORES = [("copper_ore", "e0874e"), ("tin_ore", "e4ecf4"), ("iron_ore", "b07a5a"), ("cobalt_ore", "3f6fd8"),
+        ("mithril_ore", "8fe0e8"), ("adamantite_ore", "4fb06a"), ("orichalcum_ore", "e8a040")]
 GEMS = [("amber", "ffad3a"), ("jade", "47d98a"), ("ruby", "ff3a5a"), ("aquamarine", "5ae0ff"),
         ("topaz", "ffd54a"), ("opal", "eadcff"), ("voidstone", "8a4aff"), ("starshard", "fff6c8")]
 FISH = [("fish_mossback", "6a8a3a", "c8d890", "fish"), ("fish_glowgill", "4ad0e0", "e0fff8", "fish"),
@@ -1708,8 +1763,11 @@ def items():
             out["ranged_%d" % t] = (slingshot(mc), base_pals(mc))
         gc = GEMS[t - 1][1]
         out["staff_%d" % t] = (staff(gc, mc), base_pals(mc, accent=ramp(gc)))
-        out[mid + "_ore"] = (ore(mc), base_pals(mc))
         out[mid + "_bar"] = (bar(mc), base_pals(mc))
+    for oid, oc in ORES:
+        out[oid] = (ore(oc), base_pals(oc))
+    out["coal"] = (coal(), base_pals("4a4652"))
+    out["meteorite"] = (meteorite(), base_pals("fff0b0", h=ramp("4a3a4e")))
     out["pick_0"] = (pickaxe("8a7a6a"), base_pals("8a7a6a"))
     out["sword_0"] = (maul("a0704a"), base_pals("7a5434"))
     for gid, gc in GEMS:

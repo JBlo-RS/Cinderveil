@@ -10,42 +10,64 @@ const HEARTH_SAFE := 10.0
 # ---------------- biomes (rings around the hearth) ----------------
 # r: outer radius in tiles. tier: pickaxe tier needed for its walls.
 const BIOMES := [
-	{"id": "cinder", "n": "Cinder Hollow", "r": 70.0, "floor": "ash", "wall": "cinder", "ore": "copper", "gem": "amber", "mat": "chitin",
+	{"id": "cinder", "n": "Cinder Hollow", "r": 70.0, "floor": "ash", "wall": "cinder", "ore": "copper", "ore2": "tin", "gem": "amber", "mat": "chitin",
 		"food": "glowcap", "enemies": ["grub", "mite", "husk"], "boss": "rootmaw", "map": "6b4a3a", "fl": "3a2a22", "amb": 0.0,
 		"open": 0.08, "liquid": ""},
-	{"id": "moss", "n": "Mossway", "r": 150.0, "floor": "moss", "wall": "mossrock", "ore": "iron", "gem": "jade", "mat": "spore_sac",
+	{"id": "moss", "n": "Mossway", "r": 150.0, "floor": "moss", "wall": "mossrock", "ore": "iron", "ore2": "coal", "gem": "jade", "mat": "spore_sac",
 		"food": "sporecap", "enemies": ["crawler", "spitter", "shroom"], "boss": "bloomwarden", "map": "3f5e34", "fl": "263a22", "amb": 0.0,
 		"open": 0.12, "liquid": "water"},
-	{"id": "ash", "n": "Ashen Hollows", "r": 240.0, "floor": "basalt", "wall": "obsidian", "ore": "emberite", "gem": "ruby", "mat": "cinder_core",
+	{"id": "ash", "n": "Ashen Hollows", "r": 240.0, "floor": "basalt", "wall": "obsidian", "ore": "coal", "ore2": "iron", "gem": "ruby", "mat": "cinder_core",
 		"food": "firebloom", "enemies": ["imp", "slug", "wraith"], "boss": "kilnking", "map": "5a2a24", "fl": "2c1b19", "amb": 0.0,
 		"open": 0.1, "liquid": "lava"},
-	{"id": "glass", "n": "Glasswater", "r": 340.0, "floor": "sand", "wall": "glassrock", "ore": "silverine", "gem": "aquamarine", "mat": "shell_plate",
+	{"id": "glass", "n": "Glasswater", "r": 340.0, "floor": "sand", "wall": "glassrock", "ore": "cobalt", "ore2": "coal", "gem": "aquamarine", "mat": "shell_plate",
 		"food": "lakereed", "enemies": ["crab", "wisp", "eel"], "boss": "shoalmirror", "map": "2f5a6e", "fl": "4a5560", "amb": 0.0,
 		"open": 0.14, "liquid": "water"},
-	{"id": "bastion", "n": "Sunken Bastion", "r": 450.0, "floor": "tiles", "wall": "bastion", "ore": "aurum", "gem": "topaz", "mat": "brass_cog",
+	{"id": "bastion", "n": "Sunken Bastion", "r": 450.0, "floor": "tiles", "wall": "bastion", "ore": "mithril", "ore2": "coal", "gem": "topaz", "mat": "brass_cog",
 		"food": "goldmoss", "enemies": ["sentry", "cultist", "hound"], "boss": "brasswarden", "map": "6e6040", "fl": "3c3628", "amb": 0.0,
 		"open": 0.12, "liquid": "water"},
-	{"id": "rime", "n": "Rimefrost Deep", "r": 570.0, "floor": "snow", "wall": "rime", "ore": "froststeel", "gem": "opal", "mat": "hoarhide",
+	{"id": "rime", "n": "Rimefrost Deep", "r": 570.0, "floor": "snow", "wall": "rime", "ore": "adamantite", "ore2": "coal", "gem": "opal", "mat": "hoarhide",
 		"food": "frostberry", "enemies": ["wight", "beetle", "hoarbeast"], "boss": "hoarfang", "map": "8fb4c8", "fl": "5a6a78", "amb": 0.0,
 		"open": 0.12, "liquid": "ice"},
-	{"id": "veil", "n": "Veilheart", "r": 700.0, "floor": "veilfloor", "wall": "veilstone", "ore": "voidglass", "gem": "voidstone", "mat": "veil_silk",
+	{"id": "veil", "n": "Veilheart", "r": 700.0, "floor": "veilfloor", "wall": "veilstone", "ore": "orichalcum", "ore2": "coal", "gem": "voidstone", "mat": "veil_silk",
 		"food": "duskbloom", "enemies": ["stalker", "eye", "shade"], "boss": "veilmother", "map": "4a2f6e", "fl": "241a33", "amb": 0.0,
 		"open": 0.12, "liquid": "lava"},
-	{"id": "beyond", "n": "The Beyond", "r": 1.0e9, "floor": "star", "wall": "starrock", "ore": "starsteel", "gem": "starshard", "mat": "star_mote",
+	{"id": "beyond", "n": "The Beyond", "r": 1.0e9, "floor": "star", "wall": "starrock", "ore": "meteorite", "ore2": "coal", "gem": "starshard", "mat": "star_mote",
 		"food": "starpetal", "enemies": ["voidling", "stalker", "hoarbeast", "eye", "wraith", "sentry"], "boss": "echo", "map": "2a2f4a", "fl": "141829", "amb": 0.0,
 		"open": 0.14, "liquid": "water"},
 ]
 
+## Metal tiers, weakest first. "smelt" is what one bar costs at the furnace.
 const METALS := [
-	{"id": "copper", "n": "Copper", "c": "e0874e"},
-	{"id": "iron", "n": "Iron", "c": "b8c0c8"},
-	{"id": "emberite", "n": "Emberite", "c": "ff6a2a"},
-	{"id": "silverine", "n": "Silverine", "c": "c4ecff"},
-	{"id": "aurum", "n": "Aurum", "c": "ffcc4d"},
-	{"id": "froststeel", "n": "Froststeel", "c": "7fd0ff"},
-	{"id": "voidglass", "n": "Voidglass", "c": "a678ff"},
-	{"id": "starsteel", "n": "Starsteel", "c": "fff0b0"},
+	{"id": "bronze", "n": "Bronze", "c": "c8894a", "smelt": {"copper_ore": 1, "tin_ore": 1}},
+	{"id": "iron", "n": "Iron", "c": "8e949c", "smelt": {"iron_ore": 1}},
+	{"id": "steel", "n": "Steel", "c": "c8d4e0", "smelt": {"iron_ore": 1, "coal": 1}},
+	{"id": "cobalt", "n": "Cobalt", "c": "3f6fd8", "smelt": {"cobalt_ore": 1, "coal": 1}},
+	{"id": "mithril", "n": "Mithril", "c": "8fe0e8", "smelt": {"mithril_ore": 1, "coal": 2}},
+	{"id": "adamant", "n": "Adamant", "c": "4fb06a", "smelt": {"adamantite_ore": 1, "coal": 3}},
+	{"id": "orichalcum", "n": "Orichalcum", "c": "e8a040", "smelt": {"orichalcum_ore": 1, "coal": 4}},
+	{"id": "starmetal", "n": "Starmetal", "c": "fff0b0", "smelt": {"meteorite": 1, "coal": 5}},
 ]
+
+## Ores found in the rock: key -> [item id, name, colour]. Each biome has a main ore and a second one.
+const ORES := {
+	"copper": ["copper_ore", "Copper Ore", "e0874e"],
+	"tin": ["tin_ore", "Tin Ore", "e4ecf4"],
+	"iron": ["iron_ore", "Iron Ore", "b07a5a"],
+	"coal": ["coal", "Coal", "4a4652"],
+	"cobalt": ["cobalt_ore", "Cobalt Ore", "3f6fd8"],
+	"mithril": ["mithril_ore", "Mithril Ore", "8fe0e8"],
+	"adamantite": ["adamantite_ore", "Adamantite Ore", "4fb06a"],
+	"orichalcum": ["orichalcum_ore", "Orichalcum Ore", "e8a040"],
+	"meteorite": ["meteorite", "Meteorite", "fff0b0"],
+}
+
+## Item ids from before the metal rework, mapped to what they became (old saves).
+const RENAMED := {
+	"copper_bar": "bronze_bar", "emberite_bar": "steel_bar", "silverine_bar": "cobalt_bar", "aurum_bar": "mithril_bar",
+	"froststeel_bar": "adamant_bar", "voidglass_bar": "orichalcum_bar", "starsteel_bar": "starmetal_bar",
+	"emberite_ore": "coal", "silverine_ore": "cobalt_ore", "aurum_ore": "mithril_ore", "froststeel_ore": "adamantite_ore",
+	"voidglass_ore": "orichalcum_ore", "starsteel_ore": "meteorite",
+}
 
 const GEMS := [
 	{"id": "amber", "n": "Amber", "c": "ffad3a", "stat": "regen", "v": 0.6, "d": "Health regeneration"},
@@ -105,10 +127,10 @@ const FISH_MEALS := [
 ## Rods: [id, name, colour, fishing power, can fish lava, cost, station].
 const RODS := [
 	["rod_1", "Reed Rod", "a0704a", 5.0, false, {"wood": 6, "fiber": 6}, "workbench"],
-	["rod_2", "Iron Rod", "b8c0c8", 15.0, false, {"iron_bar": 4, "fiber": 6}, "anvil"],
-	["rod_3", "Emberite Rod", "ff6a2a", 30.0, true, {"emberite_bar": 5, "cinder_core": 2}, "anvil"],
-	["rod_4", "Aurum Rod", "ffcc4d", 50.0, true, {"aurum_bar": 6, "brass_cog": 2}, "anvil"],
-	["rod_5", "Starsteel Rod", "fff0b0", 80.0, true, {"starsteel_bar": 8, "star_mote": 2}, "arcane"],
+	["rod_2", "Iron Rod", "8e949c", 15.0, false, {"iron_bar": 4, "fiber": 6}, "anvil"],
+	["rod_3", "Steel Rod", "c8d4e0", 30.0, true, {"steel_bar": 5, "cinder_core": 2}, "anvil"],
+	["rod_4", "Mithril Rod", "8fe0e8", 50.0, true, {"mithril_bar": 6, "brass_cog": 2}, "anvil"],
+	["rod_5", "Starmetal Rod", "fff0b0", 80.0, true, {"starmetal_bar": 8, "star_mote": 2}, "arcane"],
 ]
 
 const STAFF_NAMES := ["Ember Wand", "Moss Rod", "Ashen Staff", "Glass Wand", "Bastion Sceptre", "Rime Staff", "Void Staff", "Star Sceptre"]
@@ -176,14 +198,14 @@ const BOSSES := {
 # ---------------- story ----------------
 const STORY := {
 	"intro": ["Wick", "Oh! You're awake. Good. I was starting to talk to the rocks.\n\nI'm Wick, the last spark of this hearth. Long ago the Veilmother swallowed the sun-ember and pulled a shroud over the world. We call it the Cinderveil. Everything down here has been dark and hungry since.\n\nThe ember broke into seven shards. Each one is held by something big, ugly and very proud of itself. Bring them back and I can burn bright again.\n\nStart small. Pull up some roots, make a workbench, and light a few torches. The dark is braver than it looks."],
-	"boss_0": ["Wick", "The Rootmaw is down! Feel that? The hearth is warmer already.\n\nWith this shard I can temper copper into a proper pick. The green glow past the old veil wall is the Mossway. Mind the spores."],
+	"boss_0": ["Wick", "The Rootmaw is down! Feel that? The hearth is warmer already.\n\nWith this shard I can temper bronze into a proper pick. Smelt copper and tin together for bronze. The green glow past the old veil wall is the Mossway. Mind the spores."],
 	"boss_1": ["Wick", "Two shards! The Bloomwarden won't be pruning anyone now.\n\nI can teach your pick to bite iron. Past the Mossway the rock runs hot: the Ashen Hollows. Bring water. Or don't, it'll just boil."],
-	"boss_2": ["Wick", "The Kiln King has cooled off permanently. Ha!\n\nThat's three. Emberite will cut glassrock. Beyond the ash lies Glasswater, where the lakes still remember daylight."],
-	"boss_3": ["Wick", "Shoalmirror shattered. Four shards, and I can almost see the ceiling!\n\nSilverine picks will open the Sunken Bastion. People lived there once. Something still guards their gate."],
+	"boss_2": ["Wick", "The Kiln King has cooled off permanently. Ha!\n\nThat's three. Coal runs thick through the ash. Smelt it with iron and you have steel, and steel will cut glassrock. Beyond the ash lies Glasswater, where the lakes still remember daylight."],
+	"boss_3": ["Wick", "Shoalmirror shattered. Four shards, and I can almost see the ceiling!\n\nCobalt picks will open the Sunken Bastion. People lived there once. Something still guards their gate."],
 	"boss_4": ["Wick", "The Brass Warden finally gets to rest.\n\nFive. The cold beyond the Bastion is older than the Veil itself. Rimefrost Deep. Eat something warm before you go."],
 	"boss_5": ["Wick", "Old Hoarfang won't be hoarding anything.\n\nSix shards. One left, and it's inside her. The Veilheart is the last ring. When you're ready, I'll be right here. Burning."],
 	"boss_6": ["Wick", "...You did it. You actually did it.\n\nThe Veilmother is gone and the sun-ember is whole. Look up! The Cinderveil is thinning.\n\nBut something past the Veilheart is stirring. The Beyond. Echoes of everything you've beaten are gathering out there, stronger than before. The world down here goes on and on. So do we."],
-	"beyond": ["Wick", "Welcome to the Beyond. Out here the rings stop counting. Every step outward the dark gets meaner and the treasure gets shinier.\n\nEcho altars wake old bosses with new tricks. Starsteel waits for anyone stubborn enough. That's you."],
+	"beyond": ["Wick", "Welcome to the Beyond. Out here the rings stop counting. Every step outward the dark gets meaner and the treasure gets shinier.\n\nEcho altars wake old bosses with new tricks. Meteorites fall out here. Smelt one with plenty of coal and you get starmetal, for anyone stubborn enough. That's you."],
 	"altar": ["Wick", "That's a boss altar. Step into the ring around it and whatever sleeps there will wake up. Make sure you've eaten and your gear is ready."],
 }
 
@@ -405,9 +427,17 @@ static func _build_items() -> void:
 	_item("fiber", {"n": "Fiber", "k": "mat", "c": "b8c070", "d": "Stringy plant fiber."})
 	_item("stone", {"n": "Stone", "k": "mat", "c": "8a8078", "d": "Rubble from mined walls."})
 	_item("torch", {"n": "Torch", "k": "place", "place": "torch", "c": "ffb04a", "d": "Lights the dark and keeps creatures away."})
+	for k in ORES:
+		var O: Array = ORES[k]
+		var first := 0
+		for r in BIOMES.size():
+			if BIOMES[r]["ore"] == k or BIOMES[r]["ore2"] == k:
+				first = r
+				break
+		var od := "Fuel for smelting. Steel and the metals after it need coal." if k == "coal" else "Smelt it in a furnace."
+		_item(O[0], {"n": O[1], "k": "mat", "c": O[2], "tier": first + 1, "d": od})
 	for m in METALS.size():
 		var M: Dictionary = METALS[m]
-		_item(M["id"] + "_ore", {"n": M["n"] + " Ore", "k": "mat", "c": M["c"], "tier": m + 1, "d": "Smelt it in a furnace."})
 		_item(M["id"] + "_bar", {"n": M["n"] + " Bar", "k": "mat", "c": M["c"], "tier": m + 1, "d": "Used for tier %d gear." % (m + 1)})
 	for g in GEMS.size():
 		var G: Dictionary = GEMS[g]
@@ -523,7 +553,7 @@ static func _build_tiles() -> void:
 	for r in BIOMES.size():
 		var B: Dictionary = BIOMES[r]
 		_block("w_" + B["wall"], {"tier": r, "hp": wall_hp(r), "drop": "stone", "map": B["map"], "ring": r})
-		_block("o_" + B["ore"], {"tier": r, "hp": wall_hp(r) * 1.6, "drop": B["ore"] + "_ore", "dn": 2, "kind": "ore", "map": METALS[r]["c"], "ring": r, "light": 0.25, "lc": METALS[r]["c"]})
+		_block("o_" + B["ore"], _ore_block(B["ore"], r))
 		_block("g_" + B["gem"], {"tier": r, "hp": wall_hp(r) * 2.5, "drop": B["gem"], "kind": "ore", "map": GEMS[r]["c"], "ring": r, "light": 0.45, "lc": GEMS[r]["c"]})
 		if r > 0:
 			_block("veil_%d" % r, {"tier": r, "hp": wall_hp(r) * 3.0, "drop": "", "kind": "veil", "map": "161320", "ring": r})
@@ -560,9 +590,18 @@ static func _build_tiles() -> void:
 	for r in BIOMES.size():
 		var B: Dictionary = BIOMES[r]
 		_ground(B["floor"], {"map": B["fl"], "ring": r})
+	# second ores were added later: registered last so saved worlds keep their block numbers
+	for r in BIOMES.size():
+		_block("o2_%d" % r, _ore_block(BIOMES[r]["ore2"], r))
 	for g in [["lava", "ff5a1a", true], ["water", "2a6a9a", false], ["ice", "a8d8f0", false], ["hearthstone", "6a5040", false],
 			["arena", "4a2a30", false], ["floor_planks", "7a5a3a", false], ["floor_flag", "6a6660", false]]:
 		_ground(g[0], {"map": g[1], "hurt": g[2]})
+
+
+static func _ore_block(k: String, r: int) -> Dictionary:
+	var O: Array = ORES[k]
+	return {"tier": r, "hp": wall_hp(r) * 1.6, "drop": O[0], "dn": 2, "kind": "ore", "map": O[2], "ring": r,
+		"light": 0.1 if k == "coal" else 0.25, "lc": O[2], "art": k}
 
 
 static func bid(id: String) -> int:
@@ -591,18 +630,17 @@ static func _build_recipes() -> void:
 	_r("floor_flag", 4, {"stone": 3}, "workbench")
 	_r("door", 1, {"wood": 4}, "workbench")
 	_r("sword_0", 1, {"wood": 6}, "workbench")
-	_r("anvil", 1, {"copper_bar": 6, "stone": 10}, "workbench")
-	_r("cookpot", 1, {"stone": 12, "copper_bar": 2}, "workbench")
-	_r("lamp", 1, {"copper_bar": 1, "glowcap": 1, "stone": 4}, "workbench")
+	_r("anvil", 1, {"bronze_bar": 6, "stone": 10}, "workbench")
+	_r("cookpot", 1, {"stone": 12, "bronze_bar": 2}, "workbench")
+	_r("lamp", 1, {"bronze_bar": 1, "glowcap": 1, "stone": 4}, "workbench")
 	_r("tonic_1", 2, POTIONS[0]["cost"], "workbench")
 	_r("return_rune", 2, {"stone": 6, "amber": 1}, "workbench")
 	_r("alchemy", 1, {"iron_bar": 6, "spore_sac": 4, "wood": 10}, "workbench", 1)
-	_r("waystone", 1, {"emberite_bar": 4, "stone": 20, "amber": 1}, "workbench", 2)
+	_r("waystone", 1, {"steel_bar": 4, "stone": 20, "amber": 1}, "workbench", 2)
 	_r("bomb", 3, {"cinder_core": 1, "fiber": 2, "stone": 2}, "workbench", 2)
-	_r("arcane", 1, {"aurum_bar": 12, "topaz": 2, "brass_cog": 6}, "anvil", 4)
+	_r("arcane", 1, {"mithril_bar": 12, "topaz": 2, "brass_cog": 6}, "anvil", 4)
 	for m in METALS.size():
-		var id: String = METALS[m]["id"]
-		_r(id + "_bar", 1, {id + "_ore": 2}, "furnace")
+		_r(METALS[m]["id"] + "_bar", 1, METALS[m]["smelt"], "furnace")
 	for t in range(1, 9):
 		var bar: String = METALS[t - 1]["id"] + "_bar"
 		var mat := ""
@@ -640,19 +678,19 @@ static func _build_recipes() -> void:
 	for g in GEMS.size():
 		var bar: String = METALS[g]["id"] + "_bar"
 		_r(GEMS[g]["id"] + "_charm", 1, {GEMS[g]["id"]: 3, bar: 4}, "anvil" if g < 5 else "arcane")
-	_r("lantern_1", 1, {"copper_bar": 4, "glowcap": 3}, "anvil")
-	_r("lantern_2", 1, {"emberite_bar": 6, "cinder_core": 3}, "anvil")
-	_r("lantern_3", 1, {"aurum_bar": 8, "topaz": 1}, "anvil")
-	_r("lantern_4", 1, {"starsteel_bar": 10, "starshard": 2}, "arcane")
+	_r("lantern_1", 1, {"bronze_bar": 4, "glowcap": 3}, "anvil")
+	_r("lantern_2", 1, {"steel_bar": 6, "cinder_core": 3}, "anvil")
+	_r("lantern_3", 1, {"mithril_bar": 8, "topaz": 1}, "anvil")
+	_r("lantern_4", 1, {"starmetal_bar": 10, "starshard": 2}, "arcane")
 	for m in MEALS + FISH_MEALS:
 		_r(m["id"], 1, m["cost"], "cookpot")
 	for rd in RODS:
 		_r(rd[0], 1, rd[5], rd[6])
-	_r("tome_1", 1, {"copper_bar": 4, "amber": 1, "fiber": 6}, "workbench")
-	_r("tome_2", 1, {"emberite_bar": 5, "jade": 1, "spore_sac": 4}, "anvil")
-	_r("tome_3", 1, {"aurum_bar": 6, "aquamarine": 2, "shell_plate": 4}, "anvil")
-	_r("tome_4", 1, {"voidglass_bar": 8, "opal": 2, "veil_silk": 4}, "arcane")
-	_r("blast_charge", 2, {"cinder_core": 2, "emberite_bar": 1, "fiber": 2}, "workbench", 3)
+	_r("tome_1", 1, {"bronze_bar": 4, "amber": 1, "fiber": 6}, "workbench")
+	_r("tome_2", 1, {"steel_bar": 5, "jade": 1, "spore_sac": 4}, "anvil")
+	_r("tome_3", 1, {"mithril_bar": 6, "aquamarine": 2, "shell_plate": 4}, "anvil")
+	_r("tome_4", 1, {"orichalcum_bar": 8, "opal": 2, "veil_silk": 4}, "arcane")
+	_r("blast_charge", 2, {"cinder_core": 2, "steel_bar": 1, "fiber": 2}, "workbench", 3)
 	_r("fire_flask", 2, {"firebloom": 2, "cinder_core": 1, "stone": 2}, "workbench", 2)
 	for i in range(1, POTIONS.size()):
 		_r(POTIONS[i]["id"], 2, POTIONS[i]["cost"], POTIONS[i]["st"])

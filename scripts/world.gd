@@ -29,6 +29,7 @@ var G_HEARTH := 0
 var G_ARENA := 0
 var ring_wall: Array = []
 var ring_ore: Array = []
+var ring_ore2: Array = []
 var ring_gem: Array = []
 var ring_veil: Array = []
 var ring_floor: Array = []
@@ -74,6 +75,7 @@ func setup(s: int) -> void:
 		var B: Dictionary = D.BIOMES[r]
 		ring_wall.append(D.bid("w_" + B["wall"]))
 		ring_ore.append(D.bid("o_" + B["ore"]))
+		ring_ore2.append(D.bid("o2_%d" % r))
 		ring_gem.append(D.bid("g_" + B["gem"]))
 		ring_veil.append(D.bid("veil_%d" % r) if r > 0 else 0)
 		ring_floor.append(D.gid(B["floor"]))
@@ -194,6 +196,8 @@ func gen_cell(x: int, y: int) -> Vector2i:
 	var o := n_ore.get_noise_2d(fx, fy)
 	if o > 0.74:
 		return Vector2i(g, ring_ore[r])
+	if n_ore.get_noise_2d(fx + 731.0, fy - 517.0) > 0.74:
+		return Vector2i(g, ring_ore2[r])
 	if h01(x, y, seed + 99) < 0.0035:
 		return Vector2i(g, ring_gem[r])
 	return Vector2i(g, ring_wall[r])

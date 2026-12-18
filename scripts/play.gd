@@ -2307,7 +2307,7 @@ func _start_fish(I: Dictionary) -> void:
 		var g: String = D.GROUNDS[world.ground(c.x, c.y)]["id"]
 		if g in ["water", "lava", "ice"]:
 			if g == "lava" and not I.get("lava", false):
-				hud.toast("This rod would burn. Lava needs an Emberite Rod.", U.BAD)
+				hud.toast("This rod would burn. Lava needs a Steel Rod.", U.BAD)
 				return
 			var ring: int = world.ring_at(c.x, c.y)
 			if D.FISH[ring].is_empty():

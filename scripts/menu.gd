@@ -1351,8 +1351,8 @@ func _talent_info(sk: Dictionary) -> Control:
 	var spent := 0
 	for r in Game.s["sk"][id].get("t", []):
 		spent += int(r)
-	var cost := {"copper_bar": 5}
-	v.add_child(_btn("Reset tree  (5 Copper Bars)", func():
+	var cost := {"bronze_bar": 5}
+	v.add_child(_btn("Reset tree  (5 Bronze Bars)", func():
 		for kk in cost:
 			Game.remove_from(Game.s["inv"], kk, int(cost[kk]))
 		Game.reset_talents(id), Color(0.5, 0.18, 0.14), spent > 0 and Game.can_afford(cost)))

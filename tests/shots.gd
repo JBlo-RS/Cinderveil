@@ -79,7 +79,7 @@ func _ready() -> void:
 	for id in ["copper_pick" if Game.D.ITEMS.has("copper_pick") else "pick_1", "sword_1", "ranged_1", "helm_1", "lantern_1"]:
 		if Game.D.ITEMS.has(id):
 			Game.add_item(id, 1)
-	for id in ["torch", "workbench", "glowcap", "bomb", "copper_bar", "wood", "stone"]:
+	for id in ["torch", "workbench", "glowcap", "bomb", "bronze_bar", "wood", "stone"]:
 		if Game.D.ITEMS.has(id):
 			Game.add_item(id, 12)
 	var spots := {"moss": Vector2(105, 8), "ashen": Vector2(0, 190), "glass": Vector2(-285, 0), "rime": Vector2(0, -505), "veil": Vector2(450, 450)}
@@ -156,7 +156,7 @@ func _ready() -> void:
 		if x != null and x["id"] == "sword_1":
 			Game.equip(ii)
 			break
-	Game.add_item("copper_bar", 30)
+	Game.add_item("bronze_bar", 30)
 	Game.add_item("iron_bar", 12)
 	play.menu.open_tab("craft", {"station": "anvil"})
 	await frames(6)

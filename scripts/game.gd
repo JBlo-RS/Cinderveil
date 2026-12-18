@@ -141,7 +141,9 @@ func load_game() -> bool:
 func _norm(it) -> Variant:
 	if typeof(it) != TYPE_DICTIONARY:
 		return null
-	return {"id": str(it["id"]), "n": int(it.get("n", 1)), "lv": int(it.get("lv", 0))}
+	var id := str(it["id"])
+	id = D.RENAMED.get(id, id)
+	return {"id": id, "n": int(it.get("n", 1)), "lv": int(it.get("lv", 0))}
 
 
 func _restore_meta() -> void:

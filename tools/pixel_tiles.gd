@@ -56,9 +56,8 @@ func _ready() -> void:
 		for v in 3:
 			_save(wall_top(id, v), "w_%s_%d" % [id, v])
 		_save(wall_face(id), "f_%s" % id)
-	for r in D.METALS.size():
-		var M: Dictionary = D.METALS[r]
-		_save(ore(M["id"], Color(M["c"]), false), "ore_" + M["id"])
+	for k in D.ORES:
+		_save(ore(k, Color(D.ORES[k][2]), false), "ore_" + k)
 	for r in D.GEMS.size():
 		var G: Dictionary = D.GEMS[r]
 		_save(ore(G["id"], Color(G["c"]), true), "ore_" + G["id"])

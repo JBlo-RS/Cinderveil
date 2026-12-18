@@ -74,6 +74,7 @@ func _ready() -> void:
 	Game.add_item("fiber", 100)
 	Game.add_item("stone", 300)
 	Game.add_item("copper_ore", 100)
+	Game.add_item("tin_ore", 100)
 	var r_bench := _recipe("workbench")
 	check(Game.craft(r_bench) == 1, "craft workbench")
 	# place it
@@ -87,7 +88,22 @@ func _ready() -> void:
 	var near: Dictionary = play.menu.near_stations()
 	check(near.has("workbench"), "workbench placed nearby")
 	check(Game.craft(_recipe("furnace")) == 1, "craft furnace")
-	check(Game.craft(_recipe("copper_bar"), 20) == 20, "smelt copper")
+	check(Game.craft(_recipe("bronze_bar"), 20) == 20, "smelt bronze from copper and tin")
+	check(_recipe("bronze_bar")["cost"] == {"copper_ore": 1, "tin_ore": 1} and Game.count("copper_ore") < 100, "bronze uses one copper and one tin per bar")
+	Game.add_item("iron_ore", 3)
+	check(Game.craft(_recipe("steel_bar")) == 0, "no steel without coal")
+	Game.add_item("coal", 2)
+	check(Game.craft(_recipe("steel_bar")) == 1 and Game.count("coal") <= 2, "steel from iron ore and coal")
+	check(_recipe("mithril_bar")["cost"].get("coal", 0) == 2, "mithril needs two coal")
+	check(Game.item("adamant_bar") != null and Game.item("chest_6")["n"] == "Adamant Chestplate", "metal names follow the new ladder")
+	var o2 := 0
+	var wc: Vector2i = play.tile_of(play.pp)
+	for yy in range(-60, 60):
+		for xx in range(-60, 60):
+			if Game.world.block(wc.x + xx, wc.y + yy) == D.bid("o2_0"):
+				o2 += 1
+	check(o2 > 0, "tin veins near the start (%d)" % o2)
+	check(Game._norm({"id": "emberite_bar", "n": 3})["id"] == "steel_bar", "old saves get the new metal names")
 	check(Game.craft(_recipe("anvil")) == 1, "craft anvil")
 	check(Game.craft(_recipe("sword_1")) == 1, "craft copper sword")
 	var i := _find("sword_1")
@@ -95,7 +111,7 @@ func _ready() -> void:
 	check(Game.s["eq"]["sword"]["id"] == "sword_1", "equip sword")
 	check(Game.craft(_recipe("pick_1")) == 0, "copper pick locked before first boss")
 	# upgrades
-	Game.add_item("copper_bar", 50)
+	Game.add_item("bronze_bar", 50)
 	check(Game.upgrade("sword"), "upgrade sword")
 	check(int(Game.s["eq"]["sword"]["lv"]) == 1, "sword level 1")
 	# every menu tab
@@ -110,7 +126,7 @@ func _ready() -> void:
 	play.menu.open_tab("craft", {"station": "furnace"})
 	await frames(2)
 	var ftxt := _texts(play.menu.body)
-	check("Copper Bar" in ftxt and not "Copper Sword" in ftxt, "furnace shows only furnace recipes")
+	check("Bronze Bar" in ftxt and not "Bronze Sword" in ftxt, "furnace shows only furnace recipes")
 	# recipe cards are all the same size and fill the width
 	play.menu.open_tab("craft", {"station": "anvil"})
 	await frames(4)
@@ -133,7 +149,7 @@ func _ready() -> void:
 	play.menu.open_tab("craft")
 	await frames(2)
 	var htxt := _texts(play.menu.body)
-	check("Workbench" in htxt and not "Copper Bar" in htxt, "craft tab shows hand recipes only")
+	check("Workbench" in htxt and not "Bronze Bar" in htxt, "craft tab shows hand recipes only")
 	# every item has an info card
 	var bad := 0
 	for id in D.ITEMS:
@@ -263,7 +279,7 @@ func _ready() -> void:
 		check(play.boss == null, "boss defeated " + str(a["idx"]))
 		check(Game.boss_kills(a["idx"]) > 0, "boss kill counted " + str(a["idx"]))
 	check(Game.hearth_level() == 7, "hearth level 7, got %d" % Game.hearth_level())
-	check(Game.craft(_recipe("pick_1")) == 1, "copper pick unlocked")
+	check(Game.craft(_recipe("pick_1")) == 1, "bronze pick unlocked")
 	# requests
 	var q: Dictionary = Game.s["quests"][0]
 	q["have"] = q["n"]
@@ -387,9 +403,9 @@ func _ready() -> void:
 	Game.s["food"] = 42.5
 	Game.world.set_block(5, 5, D.bid("torch"))
 	Game.save_game()
-	var inv_before: int = Game.count("copper_bar")
+	var inv_before: int = Game.count("bronze_bar")
 	check(Game.load_game(), "load game")
-	check(Game.count("copper_bar") == inv_before, "inventory survives save")
+	check(Game.count("bronze_bar") == inv_before, "inventory survives save")
 	check(Game.world.block(5, 5) == D.bid("torch"), "world edit survives save")
 	check(absf(float(Game.s["food"]) - 42.5) < 0.01 and Game.s["bg"] == "warden", "hunger and background survive save")
 	check(int(Game.s["sk"]["mining"]["lv"]) == D.SKILL_CAP and Game.s["sk"]["mining"]["t"].size() == 8, "skills and talents survive save")

@@ -65,7 +65,7 @@ static func wall_face(B: Dictionary) -> Texture2D:
 
 static func ore_overlay(B: Dictionary) -> Texture2D:
 	var id: String = B["id"]
-	return tex("res://art/tiles/ore_%s.png" % id.substr(2))
+	return tex("res://art/tiles/ore_%s.png" % B.get("art", id.substr(2)))
 
 
 static func obj(id: String, x: int = 0, y: int = 0) -> Texture2D:
