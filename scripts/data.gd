@@ -39,7 +39,7 @@ const BIOMES := [
 ## Metal tiers, weakest first. "smelt" is what one bar costs at the furnace.
 const METALS := [
 	{"id": "bronze", "n": "Bronze", "c": "c8894a", "smelt": {"copper_ore": 1, "tin_ore": 1}},
-	{"id": "iron", "n": "Iron", "c": "8e949c", "smelt": {"iron_ore": 1}},
+	{"id": "iron", "n": "Iron", "c": "70757c", "smelt": {"iron_ore": 1}},
 	{"id": "steel", "n": "Steel", "c": "c8d4e0", "smelt": {"iron_ore": 1, "coal": 1}},
 	{"id": "cobalt", "n": "Cobalt", "c": "3f6fd8", "smelt": {"cobalt_ore": 1, "coal": 1}},
 	{"id": "mithril", "n": "Mithril", "c": "8fe0e8", "smelt": {"mithril_ore": 1, "coal": 2}},
@@ -127,7 +127,7 @@ const FISH_MEALS := [
 ## Rods: [id, name, colour, fishing power, can fish lava, cost, station].
 const RODS := [
 	["rod_1", "Reed Rod", "a0704a", 5.0, false, {"wood": 6, "fiber": 6}, "workbench"],
-	["rod_2", "Iron Rod", "8e949c", 15.0, false, {"iron_bar": 4, "fiber": 6}, "anvil"],
+	["rod_2", "Iron Rod", "70757c", 15.0, false, {"iron_bar": 4, "fiber": 6}, "anvil"],
 	["rod_3", "Steel Rod", "c8d4e0", 30.0, true, {"steel_bar": 5, "cinder_core": 2}, "anvil"],
 	["rod_4", "Mithril Rod", "8fe0e8", 50.0, true, {"mithril_bar": 6, "brass_cog": 2}, "anvil"],
 	["rod_5", "Starmetal Rod", "fff0b0", 80.0, true, {"starmetal_bar": 8, "star_mote": 2}, "arcane"],

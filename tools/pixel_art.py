@@ -368,37 +368,51 @@ def boots(metal):
     return c
 
 
+def inpoly(x, y, pts):
+    ins = False
+    j = len(pts) - 1
+    for i in range(len(pts)):
+        xi, yi = pts[i]; xj, yj = pts[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / (yj - yi + 1e-9) + xi:
+            ins = not ins
+        j = i
+    return ins
+
+def fill(c, pts, mat, sh):
+    for y in range(c.h):
+        for x in range(c.w):
+            if inpoly(x + 0.5, y + 0.5, pts):
+                c.put(x, y, mat, sh)
+
+KITE = [
+    "................",
+    "..gggggggggggg..",
+    "..gaaaaggaaaag..",
+    "..gaaaaggaaaag..",
+    "..gaaaaggaaaag..",
+    "..gaaaaggaaaag..",
+    "..gaaaaggaaaag..",
+    "..gggggggggggg..",
+    "..gaaaaggaaaag..",
+    "..gaaaaggaaaag..",
+    "..gaaaaggaaaag..",
+    "...gaaaggaaag...",
+    "....gaaggaag....",
+    ".....gaggag.....",
+    "......gggg......",
+    "................"]
+
+
 def shield(metal):
+    # a kite shield: a tall square top with a short point, one flat metal colour,
+    # dark brown rim and cross
     c = Cv()
-    # a kite shield: rounded shoulders, straight sides, then a long curve down to the point
-    c.art(0, 0, [
-        "................",
-        "....hhhhhhhh....",
-        "..hhxxxxxxxxhh..",
-        ".hxxxxxxxxxxxxh.",
-        ".hxxxxxxxxxxxxh.",
-        ".hxxxxxxxxxxxxh.",
-        ".hxxxxxxxxxxxxh.",
-        "..hxxxxxxxxxxh..",
-        "..hxxxxxxxxxxh..",
-        "...hxxxxxxxxh...",
-        "...hxxxxxxxxh...",
-        "....hxxxxxxh....",
-        ".....hxxxxh.....",
-        "......hxxh......",
-        ".......hh.......",
-        "................"], BASEKEY)
-    # a raised cross band over the face
-    for y in range(2, 14):
-        if c.get(7, y) and c.get(7, y)[0] == "m":
-            c.put(7, y, "m", 3)
-            c.put(8, y, "m", 3)
-    for x in range(2, 14):
-        if c.get(x, 5) and c.get(x, 5)[0] == "m":
-            c.put(x, 5, "m", 3)
-    for (x, y) in [(3, 3), (3, 4), (4, 3), (4, 2), (2, 4)]:
-        if c.get(x, y) and c.get(x, y)[0] == "m":
-            c.put(x, y, "m", 0)
+    for y, row in enumerate(KITE):
+        for x, ch in enumerate(row):
+            if ch == "g":
+                c.put(x, y, "dk", 2)
+            elif ch == "a":
+                c.put(x, y, "m", 2)
     return c
 
 
@@ -579,32 +593,30 @@ def charm(gemc):
     return c
 
 
-def ore(metal):
+def ore(metal=None):
     c = Cv()
-    # a little pile of separate rock lumps, each with bright patches of the ore showing
-    lumps = [(5.6, 5.4, 3.4, 3.0), (11.0, 5.0, 3.0, 2.7), (3.8, 10.8, 3.0, 2.8), (8.6, 10.4, 3.5, 3.2), (13.0, 11.2, 2.6, 2.6)]
-    for i, (cx, cy, rx, ry) in enumerate(lumps):
-        mat = "r%d" % (i % 2)
+    # a compact clump of chunky rocks running bottom left to top right; about half the chunks are ore
+    chunks = [(11.6, 3.6, 2.5, "m"), (8.2, 4.8, 2.6, "r"), (12.8, 7.2, 2.4, "r"), (5.0, 7.4, 2.7, "m"),
+              (9.4, 8.2, 2.9, "m"), (3.6, 11.0, 2.6, "r"), (7.6, 11.6, 2.8, "r"), (11.6, 10.8, 2.3, "m")]
+    for (cx, cy, r, mat) in sorted(chunks, key=lambda t: t[1]):
         for y in range(c.h):
             for x in range(c.w):
-                nx, ny = (x + 0.5 - cx) / rx, (y + 0.5 - cy) / ry
-                d = nx * nx + ny * ny
+                nx, ny = (x + 0.5 - cx) / (r * 1.1), (y + 0.5 - cy) / r
+                d = abs(nx) ** 1.6 + abs(ny) ** 1.6        # squarer than a circle: chunky rocks
                 if d > 1.0:
                     continue
-                lit = -(nx + ny) * 0.7
-                if d > 0.62 and lit < 0.15:
-                    sh = 4           # dark rim on the shadow side keeps the lumps apart
-                elif lit > 0.35:
-                    sh = 0 if d > 0.45 else 1
-                elif lit > -0.2:
-                    sh = 2
+                lit = -(nx * 0.8 + ny)
+                if d > 0.6 and lit < -0.15 or d > 0.82 and lit < 0.45:
+                    sh = 4
+                elif lit > 0.5:
+                    sh = 1 if mat == "r" else 0
+                elif lit > 0.0:
+                    sh = 2 if mat == "r" else 1
+                elif lit > -0.45:
+                    sh = 3 if mat == "r" else 2
                 else:
-                    sh = 3
-                # patches of ore across the middle of each lump, shaded like the rock under them
-                if d < 0.55 and (x * 3 + y * 5 + i) % 5 not in (0, 3):
-                    c.put(x, y, "m", min(sh, 3))
-                else:
-                    c.put(x, y, mat, sh)
+                    sh = 4 if mat == "r" else 3
+                c.put(x, y, mat, sh)
     return c
 
 
@@ -663,32 +675,23 @@ def meteorite():
 
 def bar(metal):
     c = Cv()
-    # a brick-shaped ingot seen from the front and above
-    c.art(0, 0, [
-        "................",
-        "................",
-        "................",
-        "................",
-        "................",
-        ".....000000000..",
-        "....0111111111 3",
-        "...01111111111 3",
-        "..2222222222233.",
-        "..2222222222233.",
-        "..2222222222234.",
-        "..3333333333344.",
-        "................",
-        "................",
-        "................",
-        "................"], BASEKEY)
-    for y in (6, 7):
-        c.erase(15, y)
-        c.put(14, y, "m", 3)
-    c.put(14, 5, "m", 3) if False else None
-    c.put(3, 9, "m", 1)
-    c.put(3, 10, "m", 1)
-    c.put(6, 6, "m", 0)
-    c.put(7, 6, "m", 0)
+    top = [(1.2, 8.6), (9.6, 4.2), (14.8, 5.8), (6.4, 10.4)]
+    front = [(6.4, 10.4), (14.8, 5.8), (14.8, 8.6), (6.4, 13.4)]
+    end = [(1.2, 8.6), (6.4, 10.4), (6.4, 13.4), (1.2, 11.4)]
+    fill(c, end, "m", 3)
+    fill(c, front, "m", 2)
+    fill(c, top, "m", 1)
+    # bright rim along the top face's near edges, darker far edge
+    for (x, y), v in list(c.px.items()):
+        if v[1] == 1:
+            below = c.get(x, y + 1)
+            if below and below[1] != 1:
+                v[1] = 0
+    for (x, y), v in list(c.px.items()):
+        if v[1] == 2 and c.get(x, y + 1) is None:
+            v[1] = 3
+        if v[1] == 3 and c.get(x, y + 1) is None and c.get(x - 1, y) is None:
+            v[1] = 4
     return c
 
 
@@ -1728,7 +1731,7 @@ def objects():
 
 # ---------------------------------------------------------------- the item list (mirrors scripts/data.gd)
 
-METALS = [("bronze", "c8894a"), ("iron", "8e949c"), ("steel", "c8d4e0"), ("cobalt", "3f6fd8"),
+METALS = [("bronze", "c8894a"), ("iron", "70757c"), ("steel", "c8d4e0"), ("cobalt", "3f6fd8"),
           ("mithril", "8fe0e8"), ("adamant", "4fb06a"), ("orichalcum", "e8a040"), ("starmetal", "fff0b0")]
 ORES = [("copper_ore", "e0874e"), ("tin_ore", "e4ecf4"), ("iron_ore", "b04a36"), ("cobalt_ore", "3f6fd8"),
         ("mithril_ore", "8fe0e8"), ("adamantite_ore", "4fb06a"), ("orichalcum_ore", "e8a040")]
@@ -1748,7 +1751,8 @@ def base_pals(metal="b8c0c8", accent=None, h=None, **extra):
     p = pals_for(metal, accent=accent, h=h)
     p.update({"stone": P_STONE, "end": ramp("dcb47c"), "stem": ramp("eadfc4"), "leaf": P_GREEN, "ctr": ramp("ffd84a"),
               "paper": P_PAPER, "glass": P_GLASS, "fl": P_FLAME, "crust": ramp("d89a50"), "dish": ramp("e6e2da"),
-              "bone": ramp("f0e6d0"), "rice": ramp("f4f0e6"), "spot": ramp("ff7a3a"), "cloth": P_CLOTH})
+              "bone": ramp("f0e6d0"), "rice": ramp("f4f0e6"), "spot": ramp("ff7a3a"), "cloth": P_CLOTH,
+              "r": ramp("6a4a32"), "dk": ramp("6e4a2c")})
     p.update(extra)
     return p
 
@@ -1777,10 +1781,8 @@ def items():
         out[mid + "_bar"] = (bar(mc), base_pals(mc))
     for oid, oc in ORES:
         out[oid] = (ore(oc), base_pals(oc))
-    out["coal"] = (coal(), base_pals("4a4652"))
-    for oid, oc in ORES:
-        out[oid][1].update({"r0": ramp("7a6450"), "r1": ramp("6a5646")})
-    out["meteorite"] = (meteorite(), base_pals("fff0b0", h=ramp("4a3a4e")))
+    out["coal"] = (ore(), base_pals("3a3842"))
+    out["meteorite"] = (ore(), base_pals("fff0b0"))
     out["pick_0"] = (pickaxe("8a7a6a"), base_pals("8a7a6a"))
     out["sword_0"] = (maul("a0704a"), base_pals("7a5434"))
     for gid, gc in GEMS:
