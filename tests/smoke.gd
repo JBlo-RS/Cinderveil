@@ -126,6 +126,7 @@ func _ready() -> void:
 		check(D.BOSSES[bid]["res"] != "" and D.BOSSES[bid]["weak"] != D.BOSSES[bid]["res"], "boss weakness set for " + bid)
 	var tm = play.make_mob("crawler", play.pp + Vector2(200, 0), 0.0)
 	play.mobs.append(tm)
+	play.sure_hit = true
 	var st0 := Game.stats()
 	var h0: float = tm.hp
 	play._hit_mob(tm, 10.0, {"crit": 0.0, "critd": 0.0, "maxhp": st0["maxhp"], "poison": 0.0, "burn": 0.0, "freeze": 0.0, "chain": 0.0}, Vector2.ZERO, "magic")
@@ -134,6 +135,7 @@ func _ready() -> void:
 	play._hit_mob(tm, 10.0, {"crit": 0.0, "critd": 0.0, "maxhp": st0["maxhp"], "poison": 0.0, "burn": 0.0, "freeze": 0.0, "chain": 0.0}, Vector2.ZERO, "ranged")
 	var dr: float = h0 - tm.hp
 	check(dm > 13.0 and dr < 6.0, "weakness x1.5 and resist x0.5 (%.1f / %.1f)" % [dm, dr])
+	play.sure_hit = false
 	play.mobs.erase(tm)
 	check(Game.craft(_recipe("pick_1")) == 0, "copper pick locked before first boss")
 	# upgrades
@@ -300,7 +302,7 @@ func _ready() -> void:
 			print("boss gone early idx=", a["idx"], " dead_t=", play.dead_t, " pp=", play.pp / D.TS, " c=", a["c"])
 		if play.boss:
 			play.boss.hp = 1.0
-			play._hit_mob(play.boss, 100.0, Game.stats(), Vector2.RIGHT, "melee")
+			play._hit_mob(play.boss, 100.0, Game.stats(), Vector2.RIGHT, "blast")
 		await frames(3)
 		check(play.boss == null, "boss defeated " + str(a["idx"]))
 		check(Game.boss_kills(a["idx"]) > 0, "boss kill counted " + str(a["idx"]))
@@ -405,6 +407,80 @@ func _ready() -> void:
 	# can't place a block on a cell the player's body overlaps
 	play.pp = Vector2(0.5, 3.5) * D.TS + Vector2(D.TS * 0.4, 0)
 	check(play._touches_player(Vector2i(1, 3)) and not play._touches_player(Vector2i(3, 3)), "placement avoids the player's body")
+	# 1.9: every item exists and has art, coal is one item
+	var missing := []
+	for id in D.ITEMS:
+		if ART.item(id) == null:
+			missing.append(id)
+	check(missing.is_empty(), "every item has art " + str(missing.slice(0, 8)))
+	check(D.ring_ore(0) == "copper_ore" and D.ITEMS.has(D.ring_bar(7)), "ring ores and bars are real items")
+	var mobs_missing := []
+	for id in D.ENEMIES:
+		if ART.mob(id) == null:
+			mobs_missing.append(id)
+	check(mobs_missing.is_empty() and ART.mob("merchant") != null, "every creature has art " + str(mobs_missing))
+	# combat styles: plate ruins magic accuracy, robes help it
+	var st_eq: Dictionary = Game.s["eq"].duplicate()
+	for sl in Game.EQ_SLOTS:
+		Game.s["eq"][sl] = null
+	Game.changed.emit()
+	var bare := Game.hit_chance("magic", 2)
+	for sl in D.ARMOUR_SLOTS:
+		Game.s["eq"][sl] = {"id": "%s_3" % sl, "n": 1, "lv": 0}
+	Game.changed.emit()
+	var plate_mag := Game.hit_chance("magic", 2)
+	var plate_mel := Game.hit_chance("melee", 2)
+	for sl in D.ARMOUR_SLOTS:
+		Game.s["eq"][sl] = {"id": "robe_%s_3" % sl, "n": 1, "lv": 0}
+	Game.changed.emit()
+	var robe_mag := Game.hit_chance("magic", 2)
+	check(plate_mag < 0.4 and plate_mel > bare and robe_mag > bare, "plate ruins magic, robes help it (%.2f %.2f %.2f)" % [plate_mag, bare, robe_mag])
+	check(Game.upgrade_cost(Game.s["eq"]["chest"]).has("cloth"), "robes upgrade with cloth")
+	Game.s["eq"]["chest"] = {"id": "hide_chest_2", "n": 1, "lv": 0}
+	check(Game.upgrade_cost(Game.s["eq"]["chest"]).has("snakeskin"), "leather upgrades with its hide")
+	Game.s["eq"] = st_eq
+	Game.changed.emit()
+	check(_recipe("robe_chest_1").get("st", "") == "tailor" and _recipe("hide_helm_1")["cost"].has("cowhide"), "tailor makes robes and leather")
+	# trader: stock, buying and selling
+	var trng := RandomNumberGenerator.new()
+	trng.seed = 7
+	var stock: Array = Game.trader_stock(trng)
+	check(stock.size() >= 5, "trader has wares")
+	Game.s["trader"]["stock"] = stock
+	Game.s["trader"]["left"] = 100.0
+	Game.s["trader"]["x"] = play.pp.x + D.TS
+	Game.s["trader"]["y"] = play.pp.y
+	var price: int = stock[0]["price"]
+	Game.remove_from(Game.s["inv"], "coin", Game.count("coin"))
+	check(not Game.trader_buy(0), "can't buy without coins")
+	Game.add_item("coin", price)
+	var want: String = stock[0]["id"]
+	var had_w := Game.count(want)
+	check(Game.trader_buy(0) and Game.count(want) > had_w and Game.count("coin") == 0, "buying takes coins and gives the item")
+	Game.add_item("iron_bar", 3)
+	var bi := _find("iron_bar")
+	var paid := Game.trader_sell(bi, 3)
+	check(paid > 0 and Game.count("coin") == paid, "selling pays coins")
+	play.menu.open_tab("trade")
+	check(_texts(play.menu.body).contains("For sale"), "trade screen builds")
+	play.menu.close()
+	Game.s["trader"]["left"] = 0.0
+	# bridges: only on water by land; boats can't cross them
+	var br_c := Vector2i(40, 40)
+	for y in range(38, 43):
+		for x in range(38, 45):
+			play.world.set_block(x, y, 0)
+			play.world.set_ground(x, y, D.gid("water") if x >= 40 else D.gid("hearthstone"))
+	check(play.can_bridge(br_c) and not play.can_bridge(Vector2i(42, 40)) and not play.can_bridge(Vector2i(39, 40)), "bridges start at the shore")
+	play.world.set_ground(br_c.x, br_c.y, D.gid("bridge"))
+	check(play.can_bridge(Vector2i(41, 40)), "bridges extend from bridges")
+	play.in_boat = true
+	check(play._blocked(br_c.x, br_c.y, true), "a boat can't pass a bridge")
+	play.in_boat = false
+	check(not play._blocked(br_c.x, br_c.y, true), "you can walk on a bridge")
+	# animals are harmless and drop farm goods
+	var cow = play.make_mob("cow", play.pp, 0.0)
+	check(cow.dmg == 0.0 and D.ENEMIES["hen"].get("lays", "") == "egg", "farm animals are harmless")
 	# hidden altars: unknown at first, marked after enough searching
 	var boat_hunt: Dictionary = Game.s["hunt"].duplicate()
 	Game.s["hunt"] = {}

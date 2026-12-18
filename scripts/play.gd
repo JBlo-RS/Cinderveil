@@ -151,6 +151,8 @@ var aim_ok := false
 var place_cell := Vector2i.ZERO
 var place_ok := false
 var in_boat := false # rowing: water is open, land is not
+var sure_hit := false # tests: attacks never miss
+var hurt_at := -99.0 # when you last took damage; regeneration slows right after
 var interact_cell := Vector2i(999999, 0)
 var interact_kind := ""
 
@@ -294,6 +296,7 @@ func _process(delta: float) -> void:
 	t_total += dt
 	Game.s["time"] = float(Game.s["time"]) + dt
 	_hunt(dt)
+	_trader(dt)
 	var st := Game.stats()
 	if dead_t > 0.0:
 		dead_t -= dt
@@ -426,6 +429,52 @@ func _hunt(dt: float) -> void:
 		Sfx.play("relic")
 
 
+## The wandering trader turns up near you every so often and stays a few minutes.
+func _trader(dt: float) -> void:
+	var T: Dictionary = Game.s["trader"]
+	if float(T["left"]) > 0.0:
+		T["left"] = float(T["left"]) - dt
+		if float(T["left"]) <= 0.0:
+			T["stock"] = []
+			T["next"] = rng.randf_range(720.0, 1200.0)
+			if (trader_pos() - pp).length() < TS * 20.0:
+				hud.toast("The trader has packed up and moved on.", U.MUT)
+		return
+	if dead_t > 0.0 or in_boat or boss:
+		return
+	T["next"] = float(T["next"]) - dt
+	if float(T["next"]) > 0.0:
+		return
+	# find open ground a few steps away
+	var me := tile_of(pp)
+	for tries in 30:
+		var a := rng.randf() * TAU
+		var dist := rng.randf_range(3.0, 5.5)
+		var c := me + Vector2i(roundi(cos(a) * dist), roundi(sin(a) * dist))
+		if world.solid(c.x, c.y) or world.block(c.x, c.y) != 0 or _water(c) or D.GROUNDS[world.ground(c.x, c.y)].get("hurt", false):
+			continue
+		T["x"] = (c.x + 0.5) * TS
+		T["y"] = (c.y + 0.5) * TS
+		T["left"] = 300.0
+		T["stock"] = Game.trader_stock(rng)
+		var rare := false
+		for e in T["stock"]:
+			if e.get("rare", false):
+				rare = true
+		hud.banner("A wandering trader", "has something special today" if rare else "is set up nearby for a few minutes")
+		Sfx.play("relic")
+		return
+	T["next"] = 20.0
+
+
+func trader_here() -> bool:
+	return float(Game.s["trader"]["left"]) > 0.0
+
+
+func trader_pos() -> Vector2:
+	return Vector2(float(Game.s["trader"]["x"]), float(Game.s["trader"]["y"]))
+
+
 func _ring_check() -> void:
 	var c := tile_of(pp)
 	var r: int = world.ring_at(c.x, c.y)
@@ -471,14 +520,16 @@ func _player(dt: float, st: Dictionary) -> void:
 		fury = 0
 	still_t = still_t + dt if move.length() <= 0.15 else 0.0
 	var mhp: float = st["maxhp"]
+	# in a fight (hit in the last 6 seconds) your body barely recovers
+	var calm := 0.15 if t_total - hurt_at < 6.0 else 1.0
 	if hp < mhp * 0.5 and hp > 0.0:
-		hp = minf(mhp, hp + mhp * float(st.get("t_mend", 0.0)) / 100.0 * dt)
+		hp = minf(mhp, hp + mhp * float(st.get("t_mend", 0.0)) / 100.0 * dt * calm)
 	# hunger: a full belly heals, an empty one stops regen and slows you down
 	var food: float = maxf(0.0, float(Game.s.get("food", 100.0)) - dt * HUNGER * (1.0 - float(st.get("hunger", 0.0)) / 100.0))
 	Game.s["food"] = food
 	if food > 0.0:
-		var bonus := 0.5 if food >= 60.0 else 0.0
-		hp = minf(mhp, hp + mhp * (float(st["regen"]) + bonus) / 100.0 * dt)
+		var bonus := 0.25 if food >= 60.0 else 0.0
+		hp = minf(mhp, hp + mhp * (float(st["regen"]) + bonus) / 100.0 * dt * calm)
 	if food < 20.0 and not hungry_warned:
 		hungry_warned = true
 		hud.toast("You're getting hungry. Eat something.", U.GOLD)
@@ -556,6 +607,10 @@ func _aim() -> void:
 					best = d
 					interact_cell = c
 					interact_kind = "shore"
+		return
+	if trader_here() and (trader_pos() - pp).length() < TS * 1.9:
+		interact_kind = "trader"
+		interact_cell = tile_of(trader_pos())
 		return
 	for y in range(-2, 3):
 		for x in range(-2, 3):
@@ -852,6 +907,17 @@ func use_item() -> void:
 				Sfx.play("place")
 				hud.toast("Tap Board to climb in.", U.MUT)
 				return
+			if I.get("floor", "") == "bridge":
+				var bc2 := tile_of(pp + face * TS)
+				if in_boat:
+					hud.toast("Go ashore to build a bridge.", U.MUT)
+				elif not can_bridge(bc2):
+					hud.toast("Bridges go on open water, joined to land or another bridge.", U.MUT)
+				else:
+					world.set_ground(bc2.x, bc2.y, D.gid("bridge"))
+					_consume(i)
+					Sfx.play("place")
+				return
 			if I.has("floor"):
 				var c := tile_of(pp + face * TS)
 				var g := D.gid(I["floor"])
@@ -953,6 +1019,9 @@ func interact() -> void:
 		return
 	var c := interact_cell
 	match interact_kind:
+		"trader":
+			menu.open_tab("trade")
+			return
 		"boat":
 			world.set_block(c.x, c.y, 0)
 			in_boat = true
@@ -1030,6 +1099,7 @@ func hurt(dmg: float, from: Vector2) -> void:
 		iframe = 0.3
 		_text(pp + Vector2(0, -TS * 0.8), "Dodged", U.MUT)
 		return
+	hurt_at = t_total
 	var real := dmg * Game.armor_mult(dmg)
 	if boss:
 		real *= 1.0 - minf(float(st.get("t_bossres", 0.0)), 60.0) / 100.0
@@ -1121,6 +1191,17 @@ func _touches_player(c: Vector2i) -> bool:
 
 func _water(c: Vector2i) -> bool:
 	return D.GROUNDS[world.ground(c.x, c.y)]["id"] == "water"
+
+
+## A bridge piece needs open water joined to land or another bridge.
+func can_bridge(c: Vector2i) -> bool:
+	if not _water(c) or world.block(c.x, c.y) != 0:
+		return false
+	for o in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+		var n: Vector2i = c + o
+		if not _water(n) and not world.solid(n.x, n.y):
+			return true
+	return false
 
 
 func _on_water(p: Vector2) -> bool:
@@ -1292,8 +1373,55 @@ func make_mob(id: String, at: Vector2, k: float) -> Mob:
 	return m
 
 
+## Farm animals amble about, run from you for a while when hit, and hens lay eggs.
+func _graze(m: Mob, dt: float, to: Vector2, dist: float) -> void:
+	if m.def.has("lays"):
+		m.cd -= dt * 0.0 # cd already ticks in _mobs
+		if m.cd <= 0.0:
+			m.cd = rng.randf_range(50.0, 90.0)
+			if dist < 20.0:
+				_spawn_drop(m.p, m.def["lays"], 1)
+	if m.aggro:
+		m.lose += dt
+		m.v = m.v.move_toward(-to.normalized() * m.spd * 1.6, TS * 12.0 * dt)
+		if m.lose > 4.0:
+			m.aggro = false
+			m.lose = 0.0
+		return
+	_wander(m, dt)
+
+
+func _spawn_animals(me: Vector2i) -> void:
+	var r: int = world.ring_at(me.x, me.y)
+	var list: Array = D.BIOMES[r].get("animals", [])
+	if list.is_empty():
+		return
+	var tame := 0
+	for m: Mob in mobs:
+		if m.def.get("passive", false):
+			tame += 1
+	if tame >= 5:
+		return
+	for tries in 6:
+		var a := rng.randf() * TAU
+		var dist := rng.randf_range(9.0, 15.0)
+		var c := me + Vector2i(roundi(cos(a) * dist), roundi(sin(a) * dist))
+		if not world.open_for_mobs(c.x, c.y) or _water(c):
+			continue
+		var id: String = list[rng.randi() % list.size()]
+		var n := rng.randi_range(1, 2) if id == "cow" else rng.randi_range(2, 3)
+		for i in n:
+			var m := make_mob(id, (Vector2(c) + Vector2(0.5 + rng.randf_range(-0.6, 0.6), 0.5 + rng.randf_range(-0.6, 0.6))) * TS, 0.0)
+			if m.def.has("lays"):
+				m.cd = rng.randf_range(20.0, 60.0)
+			mobs.append(m)
+		return
+
+
 func _spawn() -> void:
 	var me := tile_of(pp)
+	if rng.randf() < 0.25:
+		_spawn_animals(me)
 	if (pp / TS).length() < D.HEARTH_SAFE + Game.hearth_level() * 2.0:
 		return
 	var cap := 7 + int(ring_power(me))
@@ -1313,7 +1441,7 @@ func _spawn() -> void:
 		if not world.open_for_mobs(c.x, c.y):
 			continue
 		var g: Dictionary = D.GROUNDS[world.ground(c.x, c.y)]
-		if g["id"] in ["hearthstone", "arena", "floor_planks", "floor_flag", "lava", "water"]:
+		if g["id"] in ["hearthstone", "arena", "floor_planks", "floor_flag", "lava", "water", "bridge"]:
 			continue
 		if light.value_at(c) > 0.1:
 			continue
@@ -1372,7 +1500,7 @@ func _mobs(dt: float) -> void:
 		if m.v.x != 0.0:
 			m.face = signf(m.v.x)
 		# touch damage
-		if not m.hidden and dead_t <= 0.0:
+		if not m.hidden and dead_t <= 0.0 and m.dmg > 0.0:
 			var d := (m.p - pp).length()
 			if d < (m.r + PR) * TS * 0.92 and _los(m.p, pp):
 				hurt(m.dmg, m.p)
@@ -1402,6 +1530,9 @@ func _mob_ai(m: Mob, dt: float) -> void:
 	var ai: String = m.def["ai"]
 	var to := pp - m.p
 	var dist := to.length() / TS
+	if m.def.get("passive", false):
+		_graze(m, dt, to, dist)
+		return
 	if dead_t > 0.0 or dist > 26.0:
 		m.v = m.v.move_toward(Vector2.ZERO, TS * 10.0 * dt)
 		return
@@ -1532,6 +1663,10 @@ func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) ->
 	if m.hidden or m.hp <= 0.0:
 		return
 	_alert(m)
+	# your gear decides how often each fighting style lands
+	if kind in ["melee", "ranged", "magic"] and not sure_hit and rng.randf() > Game.hit_chance(kind, m.ring):
+		_text(m.p + Vector2(rng.randf_range(-8, 8), -m.r * TS - 12.0), "Miss", U.MUT)
+		return
 	var crit := rng.randf() * 100.0 < float(st["crit"])
 	var mhp: float = st["maxhp"]
 	var mult := 1.0
@@ -1647,7 +1782,13 @@ func _kill(m: Mob) -> void:
 	if rng.randf() < 0.08 + luck / 400.0:
 		_spawn_drop(m.p, B["food"], 1)
 	if rng.randf() < 0.1 + luck / 300.0:
-		_spawn_drop(m.p, B["ore"] + "_ore", rng.randi_range(1, 2))
+		_spawn_drop(m.p, D.ring_ore(r), rng.randi_range(1, 2))
+	for dr in m.def.get("drops", []):
+		_spawn_drop(m.p, dr[0], rng.randi_range(int(dr[1]), int(dr[2])))
+	if m.def.has("hide") and rng.randf() < 0.65 + luck / 300.0:
+		_spawn_drop(m.p, m.def["hide"], rng.randi_range(1, 2))
+	if not m.def.get("passive", false) and rng.randf() < 0.6:
+		_spawn_drop(m.p, "coin", rng.randi_range(2, 4) * (r + 1))
 
 
 # ---------------- bosses ----------------
@@ -2269,12 +2410,16 @@ func _draw_ents() -> void:
 	for m: Mob in mobs:
 		list.append([m.p.y, m])
 	list.append([pp.y, null])
+	if trader_here():
+		list.append([trader_pos().y, "trader"])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	list.append([HEARTH_SORT_Y, "hearth"])
 	list.sort_custom(func(a, b): return a[0] < b[0])
 	for e in list:
 		if e[1] == null:
 			_draw_player(ci)
+		elif e[1] is String and e[1] == "trader":
+			_draw_trader(ci)
 		elif e[1] is String:
 			if (pp - Vector2(0.5, 1.0) * TS).length() < TS * 30.0:
 				ART.draw_hearth(ci, HEARTH_AT, D.PIX, t_total, Game.hearth_level(), false)
@@ -2371,6 +2516,16 @@ func _player_dir() -> String:
 	if absf(face.x) > absf(face.y) * 0.9:
 		return "side"
 	return "down" if face.y >= 0.0 else "up"
+
+
+func _draw_trader(ci: CanvasItem) -> void:
+	var t: Texture2D = ART.mob("merchant")
+	var at := trader_pos()
+	_shadow(ci, at + Vector2(0, TS * 0.35), TS * 0.4)
+	if t:
+		var sz := Vector2(t.get_width(), t.get_height()) * D.PIX
+		var bob := roundf(sin(t_total * 2.0) * 0.6) * D.PIX
+		ci.draw_texture_rect(t, Rect2((at - Vector2(sz.x * 0.5, sz.y * 0.75) + Vector2(0, bob)).round(), sz), false)
 
 
 func _draw_player(ci: CanvasItem) -> void:
@@ -2559,7 +2714,7 @@ func _fish_roll(st: Dictionary, pw: float) -> Array:
 	var junk := maxf(4.0, 18.0 - pw * 0.15)
 	if r < treasure:
 		var B: Dictionary = D.BIOMES[ring]
-		var opts := [[B["gem"], 1], [B["ore"] + "_ore", 4], [B["ore"] + "_bar", 2]]
+		var opts := [[B["gem"], 1], [D.ring_ore(ring), 4], [D.ring_bar(ring), 2]]
 		var o: Array = opts[rng.randi() % opts.size()]
 		return [o[0], o[1], true]
 	if r < treasure + junk:

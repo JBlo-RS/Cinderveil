@@ -104,6 +104,36 @@ func _ready() -> void:
 	await frames(20)
 	await snap("boat")
 	play.in_boat = false
+	# a bridge over the pond, farm animals and the trader
+	for xx in range(12, 18):
+		for yy in range(3, 12):
+			play.world.set_block(xx, yy, 0)
+	for xx in range(5, 12):
+		play.world.set_ground(xx, 6, D.gid("bridge"))
+	play.mobs.clear()
+	for p in [[14.5, 9.5, "cow"], [16.0, 8.2, "cow"], [12.8, 10.2, "hen"], [13.6, 10.6, "hen"]]:
+		play.mobs.append(play.make_mob(p[2], Vector2(p[0], p[1]) * D.TS, 0.0))
+	Game.s["trader"]["left"] = 200.0
+	Game.s["trader"]["x"] = 15.5 * D.TS
+	Game.s["trader"]["y"] = 5.5 * D.TS
+	var tr_rng := RandomNumberGenerator.new()
+	tr_rng.seed = 11
+	Game.s["trader"]["stock"] = Game.trader_stock(tr_rng)
+	Game.s["trader"]["stock"].append({"id": "staff_4", "n": 1, "lv": 3, "price": 2400, "rare": true})
+	play.world.set_block(13, 8, D.bid("lamp"))
+	play.world.set_block(16, 10, D.bid("lamp"))
+	play.pp = Vector2(9.5, 6.5) * D.TS
+	play.face = Vector2(1, 0)
+	play._update_chunks(true)
+	await frames(20)
+	await snap("bridge_farm")
+	play.mobs.clear()
+	Game.add_item("coin", 640)
+	play.menu.open_tab("trade")
+	await frames(10)
+	await snap("trade")
+	play.menu.close()
+	Game.s["trader"]["left"] = 0.0
 	# a chest with a few things in it
 	var ch := Vector2i(3, 3)
 	play.world.set_block(ch.x, ch.y, D.bid("chest"))
@@ -157,6 +187,24 @@ func _ready() -> void:
 	await frames(10)
 	await snap("bag")
 	play.menu.close()
+	# a mage in robes: the stat panel shows how often each style lands
+	var keep_eq: Dictionary = Game.s["eq"].duplicate()
+	for sl in D.ARMOUR_SLOTS:
+		Game.s["eq"][sl] = {"id": "robe_%s_3" % sl, "n": 1, "lv": 0}
+	Game.s["eq"]["sword"] = null
+	Game.s["eq"]["ranged"] = {"id": "staff_3", "n": 1, "lv": 0}
+	Game.changed.emit()
+	play.menu.open_tab("bag")
+	await frames(10)
+	await snap("bag_robes")
+	var ri := Game.EQ_SLOTS.find("chest")
+	play.menu.sel = -100 - ri
+	play.menu._build()
+	await frames(6)
+	await snap("robe_info")
+	play.menu.close()
+	Game.s["eq"] = keep_eq
+	Game.changed.emit()
 	play.pp = Vector2(0.5, 2.6) * D.TS
 	await frames(10)
 	# give some kit so the HUD has things in it

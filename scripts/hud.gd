@@ -363,7 +363,7 @@ func _draw_hud() -> void:
 		var dc: float = play.dash_cd
 		_round_btn(dodge_c(), 46, "footprints", Color(0.16, 0.11, 0.09, 0.85) if dc <= 0.0 else Color(0.1, 0.07, 0.06, 0.6), press_fx.has("dodge"), "")
 		if play.interact_kind != "":
-			var names := {"station": "Use", "chest": "Open", "cache": "Open", "hearth": "Hearth", "waystone": "Travel", "altar": "Altar", "planter": "Tend", "boat": "Board", "shore": "Shore"}
+			var names := {"station": "Use", "chest": "Open", "cache": "Open", "hearth": "Hearth", "waystone": "Travel", "altar": "Altar", "planter": "Tend", "boat": "Board", "shore": "Shore", "trader": "Trade"}
 			var k: String = play.interact_kind
 			var label: String = names.get(k, "Use")
 			if k == "station":

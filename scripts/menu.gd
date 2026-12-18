@@ -389,6 +389,8 @@ func _build() -> void:
 			title = t[1]
 	if tab == "travel":
 		title = "Waystones"
+	if tab == "trade":
+		title = "Wandering Trader"
 	if tab == "bag" and ctx.get("chest") != null:
 		title = "Treasure" if ctx.get("cache", false) else "Chest"
 	var tl := _lbl(title, 28, U.GOLD, "bold")
@@ -431,6 +433,8 @@ func _build() -> void:
 			c = _settings()
 		"travel":
 			c = _travel()
+		"trade":
+			c = _trade()
 		_:
 			c = _lbl("?")
 	body.add_child(c)
@@ -693,7 +697,7 @@ func _bag() -> Control:
 	eqv.add_theme_constant_override("separation", 6)
 	eqv.add_child(_lbl("Gear", 18, U.MUT, "semi"))
 	# armour on the left, tools on the right, the character in the middle
-	var names := {"pick": "Pick", "sword": "Weapon", "ranged": "Weapon", "helm": "Head", "chest": "Body", "legs": "Legs", "boots": "Feet", "shield": "Shield", "lantern": "Lantern", "charm1": "Charm", "charm2": "Charm"}
+	var names := {"pick": "Pick", "sword": "Weapon", "ranged": "Weapon", "helm": "Head", "chest": "Body", "legs": "Legs", "boots": "Feet", "shield": "Shield", "lantern": "Lantern", "charm1": "Charm", "charm2": "Charm", "hands": "Hands"}
 	var eq_slot := func(slot: String) -> Control:
 		# swords, bows and staffs share one weapon slot
 		if slot == "weapon":
@@ -704,7 +708,7 @@ func _bag() -> Control:
 		if Game.s["eq"].get(slot) == null:
 			# a faded outline of what goes here
 			var hi := {"helm": "helm_1", "chest": "chest_1", "legs": "legs_1", "boots": "boots_1", "shield": "shield_1", "pick": "pick_1",
-				"sword": "sword_1", "ranged": "ranged_2", "lantern": "lantern_1", "charm1": "amber_charm", "charm2": "amber_charm"}
+				"sword": "sword_1", "ranged": "ranged_2", "lantern": "lantern_1", "charm1": "amber_charm", "charm2": "amber_charm", "hands": "hands_1"}
 			var hint := _icon(hi[slot], 48)
 			hint.modulate = Color(0.0, 0.0, 0.0, 0.45)
 			hint.position = Vector2(9, 9)
@@ -731,7 +735,7 @@ func _bag() -> Control:
 	fig.add_child(pv)
 	var rc := VBoxContainer.new()
 	rc.add_theme_constant_override("separation", 6)
-	for sl in ["pick", "weapon", "shield"]:
+	for sl in ["pick", "weapon", "shield", "hands"]:
 		rc.add_child(eq_slot.call(sl))
 	fig.add_child(rc)
 	eqv.add_child(fig)
@@ -857,9 +861,16 @@ func _stat_block() -> Control:
 		["Ranged", U.fmt(st["ranged"]) if float(st["ranged"]) > 0.0 else "-"], ["Magic", U.fmt(st["magic"]) if float(st["magic"]) > 0.0 else "-"], ["Mining power", U.fmt(st["mine"])],
 		["Pickaxe tier", str(st["pick"])], ["Crit", "%d%%" % int(st["crit"])], ["Move speed", "%.1f" % float(st["speed"])],
 		["Light", "%.1f" % float(st["light"])], ["Loot bonus", "%d%%" % int(st["luck"])]]
+	# how often each style lands on creatures here, from your gear's accuracy
+	var ring: int = Game.world.ring_at(play.tile_of(play.pp).x, play.tile_of(play.pp).y) if play != null else 0
+	var n := 0
+	for sty in [["melee", "Melee hits"], ["ranged", "Ranged hits"], ["magic", "Magic hits"]]:
+		var ch := Game.hit_chance(sty[0], ring)
+		rows.insert(2 + n, [sty[1], "%d%%" % roundi(ch * 100.0), U.GOOD if ch >= 0.8 else (U.INK if ch >= 0.55 else U.BAD)])
+		n += 1
 	for r in rows:
 		g.add_child(_lbl(r[0], 18, U.MUT))
-		g.add_child(_lbl(r[1], 18, U.INK, "semi"))
+		g.add_child(_lbl(r[1], 18, r[2] if r.size() > 2 else U.INK, "semi"))
 	return g
 
 
@@ -876,8 +887,12 @@ func _item_detail(it: Dictionary) -> Control:
 	tv.add_child(_lbl(nm, 24, Color(I["c"]).lightened(0.35), "bold", true))
 	var kinds := {"mat": "Material", "food": "Food", "potion": "Tonic", "place": "Buildable", "pick": "Pickaxe", "sword": "Melee weapon",
 		"ranged": "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "legs": "Leg armour", "boots": "Foot armour", "shield": "Shield", "lantern": "Lantern", "charm": "Charm",
-		"rune": "Rune", "bomb": "Throwable", "rod": "Fishing rod", "tome": "Summoning tome"}
+		"rune": "Rune", "bomb": "Throwable", "rod": "Fishing rod", "tome": "Summoning tome", "hands": "Hand armour"}
 	var sub: String = kinds.get(I["k"], "")
+	if I.has("style"):
+		sub = {"melee": "Melee", "ranged": "Ranged", "magic": "Magic"}[I["style"]] + " " + sub.to_lower()
+	if I.get("magic", false):
+		sub = "Magic staff"
 	if I.has("tier"):
 		sub += "  ·  tier %d" % int(I["tier"])
 	tv.add_child(_lbl(sub, 17, U.MUT))
@@ -962,12 +977,12 @@ func _info(it: Dictionary, compare: bool = true, made_at: bool = true) -> VBoxCo
 			elif kk in ["poison", "burn", "freeze"]:
 				txt = nm if val > 0.0 else "No " + nm.to_lower()
 			elif kk in D.PCT_STATS:
-				txt = "+%s%% %s" % [U.fmt(val), nm]
+				txt = "%s%s%% %s" % ["+" if val >= 0.0 else "-", U.fmt(absf(val)), nm]
 			elif kk == "regen":
 				txt = "+%.1f%% health per second" % val
 			else:
-				txt = "+%s %s" % [U.fmt(val), nm]
-			row.add_child(_lbl(txt, 19, U.GOOD if val > 0.0 else U.MUT, "semi"))
+				txt = "%s%s %s" % ["+" if val >= 0.0 else "-", U.fmt(absf(val)), nm]
+			row.add_child(_lbl(txt, 19, U.GOOD if val > 0.0 else (U.BAD if val < 0.0 else U.MUT), "semi"))
 			if other_n != "" and not kk in ["poison", "burn", "freeze"]:
 				var diff: float = val - float(other.get(kk, 0.0))
 				if absf(diff) >= 0.05:
@@ -1073,7 +1088,7 @@ func item_popup(id: String, it = null, r = null) -> void:
 	var nm: String = I["n"] + (" x%d" % int(r["n"]) if r != null and int(r["n"]) > 1 else "")
 	tv.add_child(_lbl(nm, 26, Color(I["c"]).lightened(0.35), "bold", true))
 	var kinds := {"mat": "Material", "food": "Food", "potion": "Tonic", "place": "Buildable", "pick": "Pickaxe", "sword": "Melee weapon",
-		"ranged": "Magic staff" if I.get("magic", false) else "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "legs": "Leg armour", "boots": "Foot armour", "shield": "Shield",
+		"ranged": "Magic staff" if I.get("magic", false) else "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "legs": "Leg armour", "boots": "Foot armour", "shield": "Shield", "hands": "Hand armour",
 		"lantern": "Lantern", "charm": "Charm", "rune": "Rune", "bomb": "Throwable", "rod": "Fishing rod", "tome": "Summoning tome"}
 	var sub: String = kinds.get(I["k"], "")
 	if I.has("tier"):
@@ -1794,9 +1809,99 @@ func _draw_map() -> void:
 	for cell in w.meta:
 		if w.meta[cell].has("way"):
 			map_view.draw_circle(origin + (Vector2(cell) + Vector2(0.5, 0.5)) * z, maxf(5.0, z), Color("8ae0ff"))
+	if play.trader_here():
+		map_view.draw_circle(origin + play.trader_pos() / D.TS * z, maxf(6.0, z * 1.1), U.GOLD)
 	map_view.draw_circle(origin + (me + Vector2(0.5, 0.5)) * z, maxf(6.0, z * 1.1), U.AC)
 	map_view.draw_arc(origin + (me + Vector2(0.5, 0.5)) * z, maxf(10.0, z * 2.0), 0, TAU, 24, U.AC, 2.0, true)
-	map_view.draw_string(f, Vector2(14, sz.y - 14), "Drag to look around. Orange: hearth · Red: boss altars · Blue: waystones", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, U.MUT)
+	map_view.draw_string(f, Vector2(14, sz.y - 14), "Drag to look around. Orange: hearth · Red: boss altars · Blue: waystones · Gold: trader", HORIZONTAL_ALIGNMENT_LEFT, -1, 16, U.MUT)
+
+
+# ---------------- trade ----------------
+
+## Buy from the trader on the left, sell from your bag on the right.
+func _trade() -> Control:
+	var hb := HBoxContainer.new()
+	hb.add_theme_constant_override("separation", 18)
+	var inv: Array = Game.s["inv"]
+	var T: Dictionary = Game.s["trader"]
+	# wares
+	var left := PanelContainer.new()
+	left.add_theme_stylebox_override("panel", U.pixbox(Color("1c1411"), U.LINE.darkened(0.15), 2, 14))
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var lv := VBoxContainer.new()
+	lv.add_theme_constant_override("separation", 8)
+	left.add_child(lv)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	var ht := _lbl("For sale", 22, U.INK, "bold")
+	ht.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(ht)
+	head.add_child(_icon("coin", 32))
+	head.add_child(_lbl(U.fmt(Game.count("coin")), 22, U.GOLD, "bold"))
+	lv.add_child(head)
+	var mins := ceili(maxf(0.0, float(T["left"])) / 60.0)
+	lv.add_child(_lbl("Leaving in about %d minute%s. Prices are three times what they pay you." % [mins, "" if mins == 1 else "s"], 16, U.MUT, "body", true))
+	var list := VBoxContainer.new()
+	list.add_theme_constant_override("separation", 6)
+	var stock: Array = T["stock"]
+	if stock.is_empty():
+		list.add_child(_lbl("Sold out. Come back next time.", 18, U.MUT))
+	for i in stock.size():
+		var e: Dictionary = stock[i]
+		var I: Dictionary = Game.item(e["id"])
+		var row := PanelContainer.new()
+		var rare: bool = e.get("rare", false)
+		row.add_theme_stylebox_override("panel", U.pixbox(Color("2a1e14") if rare else Color(1, 1, 1, 0.04), U.GOLD if rare else Color(1, 1, 1, 0.08), 1, 8))
+		var rh := HBoxContainer.new()
+		rh.add_theme_constant_override("separation", 10)
+		row.add_child(rh)
+		rh.add_child(_icon(e["id"], 48))
+		var nv := VBoxContainer.new()
+		nv.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var nm: String = I["n"] + (" +%d" % int(e["lv"]) if int(e["lv"]) > 0 else "") + (" ×%d" % int(e["n"]) if int(e["n"]) > 1 else "")
+		nv.add_child(_lbl(nm, 19, U.GOLD if rare else U.INK, "semi", true))
+		nv.add_child(_lbl("Rare find" if rare else str(I.get("d", "")).get_slice(".", 0), 15, U.GOLD if rare else U.MUT, "body", true))
+		rh.add_child(nv)
+		var price: int = e["price"]
+		var idx := i
+		var can := Game.count("coin") >= price
+		var bb := _btn("%s" % U.fmt(price), func():
+			if Game.trader_buy(idx):
+				_build()
+			else:
+				play.hud.toast("Not enough coins or no room in your bag.", U.MUT), U.GOLD, can, 110)
+		rh.add_child(bb)
+		var ib := Button.new()
+		ib.flat = true
+		ib.custom_minimum_size = Vector2(48, 48)
+		ib.add_child(_glyph("info", 22, U.MUT))
+		ib.get_child(0).position = Vector2(13, 13)
+		var iid: String = e["id"]
+		var ilv: int = e["lv"]
+		ib.pressed.connect(func(): item_popup(iid, {"id": iid, "n": 1, "lv": ilv}))
+		rh.add_child(ib)
+		list.add_child(row)
+	lv.add_child(_scroll(list))
+	list.get_parent().size_flags_vertical = Control.SIZE_EXPAND_FILL
+	hb.add_child(left)
+	# sell from the bag
+	var foot := [_amount_picker()]
+	if sel >= 0 and inv[sel] != null and inv[sel]["id"] != "coin":
+		var it: Dictionary = inv[sel]
+		var n := _amount(int(it["n"]))
+		var got: int = Game.item_value(it["id"], int(it.get("lv", 0))) * n
+		var si := sel
+		foot.append(_spacer())
+		foot.append(_small_btn("Sell %d for %s" % [n, U.fmt(got)], func():
+			Game.trader_sell(si, n)
+			if Game.s["inv"][si] == null:
+				sel = -1
+			_build(), true))
+	var pane := _inv_pane(inv, "Your bag", "backpack", Game.HOT, sel, func(i: int):
+		sel = -1 if sel == i else i
+		_build(), foot)
+	hb.add_child(pane)
+	return hb
 
 
 # ---------------- travel ----------------

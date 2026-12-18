@@ -11,28 +11,28 @@ const HEARTH_SAFE := 10.0
 # r: outer radius in tiles. tier: pickaxe tier needed for its walls.
 const BIOMES := [
 	{"id": "cinder", "n": "Cinder Hollow", "r": 70.0, "floor": "ash", "wall": "cinder", "ore": "copper", "ore2": "tin", "gem": "amber", "mat": "chitin",
-		"food": "glowcap", "enemies": ["grub", "mite", "husk"], "boss": "rootmaw", "map": "6b4a3a", "fl": "3a2a22", "amb": 0.0,
+		"food": "glowcap", "enemies": ["grub", "mite", "husk"], "animals": ["cow", "hen"], "boss": "rootmaw", "map": "6b4a3a", "fl": "3a2a22", "amb": 0.0,
 		"open": 0.08, "liquid": ""},
 	{"id": "moss", "n": "Mossway", "r": 150.0, "floor": "moss", "wall": "mossrock", "ore": "iron", "ore2": "coal", "gem": "jade", "mat": "spore_sac",
-		"food": "sporecap", "enemies": ["crawler", "spitter", "shroom"], "boss": "bloomwarden", "map": "3f5e34", "fl": "263a22", "amb": 0.0,
+		"food": "sporecap", "enemies": ["crawler", "spitter", "shroom", "adder"], "animals": ["cow", "hen"], "boss": "bloomwarden", "map": "3f5e34", "fl": "263a22", "amb": 0.0,
 		"open": 0.12, "liquid": "water"},
 	{"id": "ash", "n": "Ashen Hollows", "r": 240.0, "floor": "basalt", "wall": "obsidian", "ore": "coal", "ore2": "iron", "gem": "ruby", "mat": "cinder_core",
-		"food": "firebloom", "enemies": ["imp", "slug", "wraith"], "boss": "kilnking", "map": "5a2a24", "fl": "2c1b19", "amb": 0.0,
+		"food": "firebloom", "enemies": ["imp", "slug", "wraith", "salamander"], "boss": "kilnking", "map": "5a2a24", "fl": "2c1b19", "amb": 0.0,
 		"open": 0.1, "liquid": "lava"},
 	{"id": "glass", "n": "Glasswater", "r": 340.0, "floor": "sand", "wall": "glassrock", "ore": "cobalt", "ore2": "coal", "gem": "aquamarine", "mat": "shell_plate",
-		"food": "lakereed", "enemies": ["crab", "wisp", "eel"], "boss": "shoalmirror", "map": "2f5a6e", "fl": "4a5560", "amb": 0.0,
+		"food": "lakereed", "enemies": ["crab", "wisp", "eel", "croc"], "boss": "shoalmirror", "map": "2f5a6e", "fl": "4a5560", "amb": 0.0,
 		"open": 0.14, "liquid": "water"},
 	{"id": "bastion", "n": "Sunken Bastion", "r": 450.0, "floor": "tiles", "wall": "bastion", "ore": "mithril", "ore2": "coal", "gem": "topaz", "mat": "brass_cog",
-		"food": "goldmoss", "enemies": ["sentry", "cultist", "hound"], "boss": "brasswarden", "map": "6e6040", "fl": "3c3628", "amb": 0.0,
+		"food": "goldmoss", "enemies": ["sentry", "cultist", "hound", "basilisk"], "boss": "brasswarden", "map": "6e6040", "fl": "3c3628", "amb": 0.0,
 		"open": 0.12, "liquid": "water"},
 	{"id": "rime", "n": "Rimefrost Deep", "r": 570.0, "floor": "snow", "wall": "rime", "ore": "adamantite", "ore2": "coal", "gem": "opal", "mat": "hoarhide",
 		"food": "frostberry", "enemies": ["wight", "beetle", "hoarbeast"], "boss": "hoarfang", "map": "8fb4c8", "fl": "5a6a78", "amb": 0.0,
 		"open": 0.12, "liquid": "ice"},
 	{"id": "veil", "n": "Veilheart", "r": 700.0, "floor": "veilfloor", "wall": "veilstone", "ore": "orichalcum", "ore2": "coal", "gem": "voidstone", "mat": "veil_silk",
-		"food": "duskbloom", "enemies": ["stalker", "eye", "shade"], "boss": "veilmother", "map": "4a2f6e", "fl": "241a33", "amb": 0.0,
+		"food": "duskbloom", "enemies": ["stalker", "eye", "shade", "drake"], "boss": "veilmother", "map": "4a2f6e", "fl": "241a33", "amb": 0.0,
 		"open": 0.12, "liquid": "lava"},
 	{"id": "beyond", "n": "The Beyond", "r": 1.0e9, "floor": "star", "wall": "starrock", "ore": "meteorite", "ore2": "coal", "gem": "starshard", "mat": "star_mote",
-		"food": "starpetal", "enemies": ["voidling", "stalker", "hoarbeast", "eye", "wraith", "sentry"], "boss": "echo", "map": "2a2f4a", "fl": "141829", "amb": 0.0,
+		"food": "starpetal", "enemies": ["voidling", "stalker", "hoarbeast", "eye", "wraith", "sentry", "dragon"], "boss": "echo", "map": "2a2f4a", "fl": "141829", "amb": 0.0,
 		"open": 0.14, "liquid": "water"},
 ]
 
@@ -67,10 +67,23 @@ const RENAMED := {
 	"froststeel_bar": "adamant_bar", "voidglass_bar": "orichalcum_bar", "starsteel_bar": "starmetal_bar",
 	"emberite_ore": "coal", "silverine_ore": "cobalt_ore", "aurum_ore": "mithril_ore", "froststeel_ore": "adamantite_ore",
 	"voidglass_ore": "orichalcum_ore", "starsteel_ore": "meteorite",
+	# ids that were made by gluing "_ore"/"_bar" onto an ore name by mistake
+	"coal_ore": "coal", "coal_bar": "coal", "meteorite_ore": "meteorite", "adamantite_bar": "adamant_bar",
+	"meteorite_bar": "starmetal_bar", "tin_bar": "bronze_bar",
 }
 
+
+## The ore item a ring's rock gives (coal is just "coal", not "coal_ore").
+static func ring_ore(ring: int) -> String:
+	return ORES[BIOMES[ring]["ore"]][0]
+
+
+## A metal bar that fits a ring.
+static func ring_bar(ring: int) -> String:
+	return METALS[clampi(ring, 0, METALS.size() - 1)]["id"] + "_bar"
+
 const GEMS := [
-	{"id": "amber", "n": "Amber", "c": "ffad3a", "stat": "regen", "v": 0.6, "d": "Health regeneration"},
+	{"id": "amber", "n": "Amber", "c": "ffad3a", "stat": "regen", "v": 0.3, "d": "Health regeneration"},
 	{"id": "jade", "n": "Jade", "c": "47d98a", "stat": "luck", "v": 20.0, "d": "Bonus loot chance"},
 	{"id": "ruby", "n": "Ruby", "c": "ff3a5a", "stat": "dmgp", "v": 12.0, "d": "Damage"},
 	{"id": "aquamarine", "n": "Aquamarine", "c": "5ae0ff", "stat": "speedp", "v": 8.0, "d": "Move speed"},
@@ -94,14 +107,17 @@ const FOODS := {
 
 # meals: cookpot. buff lasts 10 minutes.
 const MEALS := [
-	{"id": "glow_soup", "n": "Glowcap Soup", "cost": {"glowcap": 3}, "heal": 0.35, "buff": {"regen": 1.5}, "d": "Restores health over time.", "c": "6fe0ff"},
+	{"id": "glow_soup", "n": "Glowcap Soup", "cost": {"glowcap": 3}, "heal": 0.35, "buff": {"regen": 0.5}, "d": "Restores health over time.", "c": "6fe0ff"},
+	{"id": "steak", "n": "Seared Steak", "cost": {"raw_beef": 2}, "heal": 0.4, "buff": {"meleep": 15.0, "acc_melee": 5.0}, "d": "Melee damage +15%, melee accuracy +5.", "c": "a0502a"},
+	{"id": "roast_hen", "n": "Roast Hen", "cost": {"raw_chicken": 1, "glowcap": 1}, "heal": 0.35, "buff": {"rangedp": 15.0, "acc_ranged": 5.0}, "d": "Ranged damage +15%, ranged accuracy +5.", "c": "d89a50"},
+	{"id": "omelette", "n": "Glowcap Omelette", "cost": {"egg": 2, "glowcap": 1}, "heal": 0.3, "buff": {"magicp": 15.0, "acc_magic": 5.0}, "d": "Magic damage +15%, magic accuracy +5.", "c": "f0d060"},
 	{"id": "spore_stew", "n": "Spore Stew", "cost": {"sporecap": 2, "glowcap": 1}, "heal": 0.3, "buff": {"minep": 30.0, "mspeed": 15.0}, "d": "Mining power +30%, mining speed +15%.", "c": "c0e070"},
 	{"id": "ember_chili", "n": "Ember Chili", "cost": {"firebloom": 2, "sporecap": 1}, "heal": 0.3, "buff": {"dmgp": 20.0}, "d": "Damage +20%.", "c": "ff6a40"},
 	{"id": "reed_salad", "n": "Reed Salad", "cost": {"lakereed": 2, "firebloom": 1}, "heal": 0.3, "buff": {"speedp": 15.0, "light": 2.0}, "d": "Move speed +15%, light +2.", "c": "60d0a0"},
 	{"id": "gold_broth", "n": "Golden Broth", "cost": {"goldmoss": 2, "lakereed": 1}, "heal": 0.35, "buff": {"luck": 40.0, "xpp": 25.0}, "d": "Loot +40%, skill XP +25%.", "c": "ffd860"},
-	{"id": "frost_tart", "n": "Frostberry Tart", "cost": {"frostberry": 2, "goldmoss": 1}, "heal": 0.4, "buff": {"armorp": 30.0, "regen": 1.0}, "d": "Armour +30%, regeneration.", "c": "90b8ff"},
+	{"id": "frost_tart", "n": "Frostberry Tart", "cost": {"frostberry": 2, "goldmoss": 1}, "heal": 0.4, "buff": {"armorp": 30.0, "regen": 0.3}, "d": "Armour +30%, regeneration.", "c": "90b8ff"},
 	{"id": "dusk_pie", "n": "Duskbloom Pie", "cost": {"duskbloom": 2, "frostberry": 1}, "heal": 0.4, "buff": {"crit": 15.0, "critd": 50.0}, "d": "Critical chance +15%, critical damage +50%.", "c": "c070ff"},
-	{"id": "star_feast", "n": "Starfeast", "cost": {"starpetal": 2, "duskbloom": 1, "glowcap": 2}, "heal": 0.6, "buff": {"allp": 20.0, "regen": 2.0}, "d": "Everything +20%.", "c": "fff0c0"},
+	{"id": "star_feast", "n": "Starfeast", "cost": {"starpetal": 2, "duskbloom": 1, "glowcap": 2}, "heal": 0.6, "buff": {"allp": 20.0, "regen": 0.6}, "d": "Everything +20%.", "c": "fff0c0"},
 ]
 
 ## Fish by biome ring: [id, name, colour, belly colour, heal, rare]. No fish in Cinder Hollow (no water).
@@ -179,7 +195,41 @@ const ENEMIES := {
 	"eye": {"weak": "ranged", "res": "magic", "n": "Gazer", "ai": "turret", "hp": 70.0, "dmg": 11.0, "spd": 0.6, "r": 0.48, "c": "ff4a8a", "xp": 10, "shot": "ff6aa0"},
 	"shade": {"weak": "magic", "res": "melee", "n": "Shade", "ai": "swarm", "hp": 26.0, "dmg": 9.0, "spd": 3.8, "r": 0.34, "c": "3a2a5a", "xp": 4},
 	"voidling": {"weak": "melee", "res": "magic", "n": "Voidling", "ai": "swarm", "hp": 40.0, "dmg": 11.0, "spd": 3.4, "r": 0.36, "c": "7a5aff", "xp": 6},
+	# beasts whose hides make ranged armour
+	"adder": {"weak": "magic", "res": "melee", "n": "Bog Adder", "ai": "dash", "hp": 36.0, "dmg": 10.0, "spd": 2.4, "r": 0.4, "c": "6a8a3a", "xp": 5, "hide": "snakeskin"},
+	"salamander": {"weak": "ranged", "res": "magic", "n": "Cinder Salamander", "ai": "chase", "hp": 64.0, "dmg": 13.0, "spd": 2.1, "r": 0.46, "c": "d0542a", "xp": 7, "hide": "salamander_hide"},
+	"croc": {"weak": "magic", "res": "ranged", "n": "Glass Croc", "ai": "tank", "hp": 150.0, "dmg": 17.0, "spd": 1.5, "r": 0.6, "c": "4a8a7a", "xp": 11, "hide": "croc_hide"},
+	"basilisk": {"weak": "melee", "res": "ranged", "n": "Brass Basilisk", "ai": "shoot", "hp": 96.0, "dmg": 14.0, "spd": 1.6, "r": 0.5, "c": "b89a40", "xp": 10, "shot": "ffd060", "hide": "basilisk_scale"},
+	"drake": {"weak": "ranged", "res": "magic", "n": "Veil Drake", "ai": "dash", "hp": 115.0, "dmg": 17.0, "spd": 2.6, "r": 0.55, "c": "6a3ab0", "xp": 13, "hide": "drake_hide"},
+	"dragon": {"weak": "magic", "res": "melee", "n": "Star Dragon", "ai": "shoot", "hp": 280.0, "dmg": 24.0, "spd": 1.8, "r": 0.78, "c": "e8c060", "xp": 26, "shot": "ffd080", "hide": "dragon_hide"},
+	# farm animals: never attack, run when hit
+	"cow": {"weak": "melee", "res": "", "n": "Cave Cow", "ai": "graze", "passive": true, "hp": 40.0, "dmg": 0.0, "spd": 1.3, "r": 0.55, "c": "8a6a4a", "xp": 2,
+		"drops": [["cowhide", 1, 2], ["raw_beef", 1, 2]]},
+	"hen": {"weak": "melee", "res": "", "n": "Cave Hen", "ai": "graze", "passive": true, "hp": 12.0, "dmg": 0.0, "spd": 1.8, "r": 0.32, "c": "e8e0d0", "xp": 1,
+		"drops": [["raw_chicken", 1, 1], ["feather", 1, 3]], "lays": "egg"},
 }
+
+## Ranged armour is leather: [hide id, hide name, colour, set name]. Tier 1 comes from
+## cows, the rest from a wild beast in each ring (Hoarhide from Hoarbeasts).
+const LEATHERS := [
+	["cowhide", "Cowhide", "9a6a40", "Leather"], ["snakeskin", "Snakeskin", "6a8a3a", "Snakeskin"],
+	["salamander_hide", "Salamander Hide", "d0542a", "Salamander"], ["croc_hide", "Croc Hide", "4a8a7a", "Crocodile"],
+	["basilisk_scale", "Basilisk Scales", "b89a40", "Basilisk"], ["hoarhide", "Hoarhide", "d8e4ee", "Hoarhide"],
+	["drake_hide", "Drake Hide", "6a3ab0", "Drakehide"], ["dragon_hide", "Dragonhide", "e8c060", "Dragonhide"],
+]
+## Magic armour is cloth, dyed with each ring's plant: [set name, colour, plant].
+const CLOTHS := [
+	["Glowthread", "3aa8c8", "glowcap"], ["Sporesilk", "7aa038", "sporecap"], ["Emberweave", "c8402a", "firebloom"],
+	["Reedweave", "2a8a6a", "lakereed"], ["Goldthread", "c89a28", "goldmoss"], ["Frostweave", "6a90e0", "frostberry"],
+	["Duskweave", "8038b8", "duskbloom"], ["Starweave", "e0d4a8", "starpetal"],
+]
+## Piece names per style.
+const PIECES := {
+	"melee": {"helm": "Helm", "chest": "Chestplate", "legs": "Platelegs", "boots": "Boots", "hands": "Gauntlets"},
+	"ranged": {"helm": "Coif", "chest": "Body", "legs": "Chaps", "boots": "Boots", "hands": "Vambraces"},
+	"magic": {"helm": "Hood", "chest": "Robe Top", "legs": "Robe Skirt", "boots": "Shoes", "hands": "Gloves"},
+}
+const ARMOUR_SLOTS := ["helm", "chest", "legs", "boots", "hands"]
 
 # Boss attack patterns are run in order, looping. phase 2 below half health adds extra.
 const BOSSES := {
@@ -387,6 +437,7 @@ static var GROUNDS: Array = []
 static var GROUND_ID := {}
 static var GEAR_NAMES := {
 	"pick": "Pickaxe", "sword": "Sword", "ranged": "", "helm": "Helm", "chest": "Chestplate", "legs": "Platelegs", "boots": "Boots", "shield": "Shield",
+	"hands": "Gauntlets",
 }
 const RANGED_NAMES := ["Sling", "Shortbow", "Flamebow", "Glass Repeater", "Gilded Longbow", "Rime Crossbow", "Duskwood Bow", "Starfall Bow"]
 
@@ -404,29 +455,44 @@ static func _item(id: String, d: Dictionary) -> void:
 	ITEMS[id] = d
 
 
-static func gear_stats(slot: String, t: int) -> Dictionary:
+## How much of the armour total each piece carries.
+const PIECE_W := {"helm": 3.0, "chest": 5.0, "legs": 4.0, "boots": 2.4, "hands": 2.0, "shield": 3.5}
+## Base accuracy (out of 100) before gear; creatures in deeper rings dodge more.
+const BASE_HIT := 85.0
+
+
+## Stats of a piece of gear. Like a classic MMO, every piece has bonuses for its own
+## fighting style and penalties for the others: a staff in plate armour rarely lands.
+static func gear_stats(slot: String, t: int, style: String = "melee") -> Dictionary:
 	var p := pow(1.9, t)
 	var a := pow(1.55, t)
 	match slot:
 		"pick":
 			return {"mine": 12.0 * pow(1.85, t), "melee": 4.0 * p}
 		"sword":
-			return {"melee": 10.0 * p}
+			return {"melee": 10.0 * p, "acc_melee": 10.0}
 		"ranged":
-			return {"ranged": 8.0 * p}
+			return {"ranged": 8.0 * p, "acc_ranged": 10.0}
 		"staff":
-			return {"magic": 8.0 * p, "maxmana": 10.0 * t}
-		"helm":
-			return {"armor": 3.0 * a, "maxhp": 10.0 * a}
-		"chest":
-			return {"armor": 5.0 * a, "maxhp": 20.0 * a}
-		"boots":
-			return {"armor": 2.4 * a, "maxhp": 8.0 * a, "speedp": 2.0 + t * 0.5}
-		"legs":
-			return {"armor": 4.0 * a, "maxhp": 14.0 * a}
+			return {"magic": 8.0 * p, "maxmana": 10.0 * t, "acc_magic": 10.0}
 		"shield":
-			return {"armor": 3.5 * a, "maxhp": 6.0 * a, "thorns": 4.0 + t * 1.5}
-	return {}
+			return {"armor": 3.5 * a, "maxhp": 6.0 * a, "thorns": 4.0 + t * 1.5, "acc_ranged": -5.0, "acc_magic": -14.0}
+	if not PIECE_W.has(slot):
+		return {}
+	var w: float = PIECE_W[slot]
+	var hp := w * 4.0 * a
+	var out := {}
+	match style:
+		"melee":
+			out = {"armor": w * a, "maxhp": hp, "acc_melee": w, "meleep": w * 0.6, "acc_ranged": -w * 1.2, "acc_magic": -w * 4.0}
+		"ranged":
+			out = {"armor": w * a * 0.65, "maxhp": hp * 0.7, "acc_ranged": w * 1.2, "rangedp": w * 0.8, "acc_magic": -w * 2.0}
+		"magic":
+			out = {"armor": w * a * 0.35, "maxhp": hp * 0.5, "maxmana": w * (2.0 + t * 1.5), "manareg": w * 1.5,
+				"acc_magic": w * 1.4, "magicp": w * 0.9, "acc_ranged": -w * 0.8, "acc_melee": -w * 1.2}
+	if slot == "boots":
+		out["speedp"] = 2.0 + t * 0.5
+	return out
 
 
 static func _build_items() -> void:
@@ -493,11 +559,13 @@ static func _build_items() -> void:
 		"wall_brick": ["Stone Wall", "8a8078", "A sturdy wall."],
 		"floor_planks": ["Plank Floor", "b08050", "Creatures don't spawn on built floors."],
 		"floor_flag": ["Flagstone Floor", "9a9088", "Creatures don't spawn on built floors."],
+		"tailor": ["Tailor's Bench", "c8a878", "Weaves cloth and makes leather and cloth armour. Upgrades them too."],
+		"bridge": ["Bridge", "8a5e3a", "Planks laid over water. Build out from the shore, one piece at a time. Boats can't pass under bridges."],
 		"boat": ["Rowboat", "a0704a", "The only way across water. Face water and use it to launch it, then tap Board. Tap Shore beside land to step off. Hit it with your pickaxe to pick it back up."],
 	}
 	for k in places:
 		var d := {"n": places[k][0], "k": "place", "c": places[k][1], "d": places[k][2]}
-		if k.begins_with("floor_"):
+		if k.begins_with("floor_") or k == "bridge":
 			d["floor"] = k
 		else:
 			d["place"] = k
@@ -505,20 +573,39 @@ static func _build_items() -> void:
 	# gear
 	for t in range(1, 9):
 		var M: Dictionary = METALS[t - 1]
-		for slot in ["pick", "sword", "ranged", "helm", "chest", "legs", "boots", "shield"]:
+		for slot in ["pick", "sword", "ranged", "helm", "chest", "legs", "boots", "shield", "hands"]:
 			var nm: String = RANGED_NAMES[t - 1] if slot == "ranged" else M["n"] + " " + GEAR_NAMES[slot]
 			var d := {"n": nm, "k": slot, "tier": t, "c": M["c"], "stack": 1, "stats": gear_stats(slot, t)}
+			if slot in ARMOUR_SLOTS or slot == "shield":
+				d["style"] = "melee"
 			if slot == "pick":
 				d["d"] = "Mines walls up to tier %d." % t
 			_item("%s_%d" % [slot, t], d)
 		_item("staff_%d" % t, {"n": STAFF_NAMES[t - 1], "k": "ranged", "magic": true, "tier": t, "c": M["c"], "stack": 1, "stats": gear_stats("staff", t),
 			"d": "Casts spells that cost mana." + (" Bolts burst on impact." if t >= 3 else "") + (" Casts three bolts (the side bolts hit for half)." if t >= 5 else "") + (" Bolts seek their target." if t >= 7 else "")})
+	# leather (ranged) and cloth (magic) armour
+	for t in range(1, 9):
+		var L: Array = LEATHERS[t - 1]
+		var C: Array = CLOTHS[t - 1]
+		for slot in ARMOUR_SLOTS:
+			_item("hide_%s_%d" % [slot, t], {"n": "%s %s" % [L[3], PIECES["ranged"][slot]], "k": slot, "tier": t, "c": L[2], "stack": 1,
+				"style": "ranged", "stats": gear_stats(slot, t, "ranged"), "up": {L[0]: 1}})
+			_item("robe_%s_%d" % [slot, t], {"n": "%s %s" % [C[0], PIECES["magic"][slot]], "k": slot, "tier": t, "c": C[1], "stack": 1,
+				"style": "magic", "stats": gear_stats(slot, t, "magic"), "up": {"cloth": 1, C[2]: 1}})
+		if not ITEMS.has(L[0]):
+			_item(L[0], {"n": L[1], "k": "mat", "c": L[2], "tier": t, "d": "Makes tier %d ranged armour at a Tailor's Bench." % t})
+	_item("cloth", {"n": "Woven Cloth", "k": "mat", "c": "d8d0b8", "d": "Spun from fiber at a Tailor's Bench. Dye it with plants to make magic robes."})
+	_item("feather", {"n": "Feather", "k": "mat", "c": "f0ece0", "d": "Light and stiff. Fletchers and tailors use them."})
+	_item("egg", {"n": "Egg", "k": "food", "c": "f4e8c8", "heal": 0.05, "d": "Laid by Cave Hens. Cook it for something better."})
+	_item("raw_beef", {"n": "Raw Beef", "k": "food", "c": "c84a4a", "heal": 0.06, "d": "Better cooked."})
+	_item("raw_chicken", {"n": "Raw Chicken", "k": "food", "c": "f0b0a0", "heal": 0.05, "d": "Better cooked."})
+	_item("coin", {"n": "Coins", "k": "mat", "c": "ffcc4d", "stack": 99999, "d": "Spend them at the wandering trader. Creatures drop them, and the trader buys what you don't need."})
 	_item("pick_0", {"n": "Worn Pick", "k": "pick", "tier": 0, "c": "8a7a6a", "stack": 1, "stats": gear_stats("pick", 0), "d": "Mines the soft walls of Cinder Hollow."})
 	_item("sword_0", {"n": "Root Club", "k": "sword", "tier": 0, "c": "a0704a", "stack": 1, "stats": gear_stats("sword", 0)})
 	var lan := [["lantern_1", "Glow Lantern", 1, 2.0, "6fe0ff"], ["lantern_2", "Ember Lantern", 3, 3.5, "ff8a40"],
 		["lantern_3", "Gilded Lantern", 5, 5.0, "ffd860"], ["lantern_4", "Star Lantern", 8, 7.0, "fff0c0"]]
 	for l in lan:
-		_item(l[0], {"n": l[1], "k": "lantern", "tier": l[2], "c": l[4], "stack": 1, "stats": {"light": l[3], "regen": l[2] * 0.15}, "d": "Lights a wider area around you."})
+		_item(l[0], {"n": l[1], "k": "lantern", "tier": l[2], "c": l[4], "stack": 1, "stats": {"light": l[3], "regen": l[2] * 0.04}, "d": "Lights a wider area around you."})
 	# boss uniques
 	var u := {
 		"rootbreaker": ["Rootbreaker", "sword", 2, {"melee": 26.0, "mine": 30.0, "arc": 40.0}, "8a5a3a", "A heavy maul. Wide swings that also mine."],
@@ -604,9 +691,12 @@ static func _build_tiles() -> void:
 	# the great hearth's dais fills the cells round the hearth itself
 	_block("hearth_part", {"kind": "hearth", "hp": 0.0, "tier": 99, "map": "ffb04a"})
 	_block("boat", {"kind": "boat", "solid": false, "hp": 2.0, "tier": 0, "drop": "boat", "map": "a0704a"})
+	_block("tailor", {"kind": "station", "hp": 10.0, "map": "c8a878", "drop": "tailor"})
 	for g in [["lava", "ff5a1a", true], ["water", "2a6a9a", false], ["ice", "a8d8f0", false], ["hearthstone", "6a5040", false],
 			["arena", "4a2a30", false], ["floor_planks", "7a5a3a", false], ["floor_flag", "6a6660", false]]:
 		_ground(g[0], {"map": g[1], "hurt": g[2]})
+	# added later, so registered last to keep saved worlds' ground numbers
+	_ground("bridge", {"map": "8a5e3a", "hurt": false})
 
 
 static func _ore_block(k: String, r: int) -> Dictionary:
@@ -641,6 +731,9 @@ static func _build_recipes() -> void:
 	_r("floor_flag", 4, {"stone": 3}, "workbench")
 	_r("door", 1, {"wood": 4}, "workbench")
 	_r("boat", 1, {"wood": 14, "fiber": 6}, "workbench")
+	_r("bridge", 2, {"wood": 6, "fiber": 2, "stone": 2}, "workbench")
+	_r("tailor", 1, {"wood": 8, "fiber": 10}, "workbench")
+	_r("cloth", 2, {"fiber": 4}, "tailor")
 	_r("sword_0", 1, {"wood": 6}, "workbench")
 	_r("anvil", 1, {"bronze_bar": 6, "stone": 10}, "workbench")
 	_r("cookpot", 1, {"stone": 12, "bronze_bar": 2}, "workbench")
@@ -687,6 +780,25 @@ static func _build_recipes() -> void:
 		_r("legs_%d" % t, 1, lc, st)
 		_r("boots_%d" % t, 1, bc, st)
 		_r("shield_%d" % t, 1, shc, st)
+		var gc := {bar: 5}
+		if mat != "":
+			gc[mat] = 1
+		_r("hands_%d" % t, 1, gc, st)
+		# leather and cloth
+		var hide: String = LEATHERS[t - 1][0]
+		var plant: String = CLOTHS[t - 1][2]
+		var amounts := {"helm": 3, "chest": 6, "legs": 5, "boots": 3, "hands": 2}
+		for slot in ARMOUR_SLOTS:
+			var n: int = amounts[slot]
+			var lcost := {hide: n, "fiber": maxi(1, n / 2)}
+			var ccost := {"cloth": n, plant: maxi(1, n / 2)}
+			if mat != "":
+				lcost[mat] = maxi(1, n / 2)
+				ccost[mat] = maxi(1, n / 2)
+			if t >= 5 and slot == "chest":
+				ccost[GEMS[t - 1]["id"]] = 1
+			_r("hide_%s_%d" % [slot, t], 1, lcost, "tailor")
+			_r("robe_%s_%d" % [slot, t], 1, ccost, "tailor")
 	for g in GEMS.size():
 		var bar: String = METALS[g]["id"] + "_bar"
 		_r(GEMS[g]["id"] + "_charm", 1, {GEMS[g]["id"]: 3, bar: 4}, "anvil" if g < 5 else "arcane")
@@ -709,7 +821,7 @@ static func _build_recipes() -> void:
 
 
 const STATION_NAMES := {"": "By hand", "workbench": "Workbench", "furnace": "Furnace", "anvil": "Anvil", "cookpot": "Cookpot",
-	"alchemy": "Alchemy Table", "arcane": "Arcane Forge"}
+	"alchemy": "Alchemy Table", "arcane": "Arcane Forge", "tailor": "Tailor's Bench"}
 
 const STAT_NAMES := {
 	"melee": "Melee damage", "ranged": "Ranged damage", "mine": "Mining power", "armor": "Armour", "maxhp": "Max health",
@@ -719,5 +831,6 @@ const STAT_NAMES := {
 	"freeze": "Freeze", "pierce": "Pierce", "arc": "Swing width", "meleep": "Melee damage", "rangedp": "Ranged damage", "forage": "Double harvest",
 	"magic": "Magic damage", "magicp": "Magic damage", "maxmana": "Max mana", "manareg": "Mana regeneration", "minionp": "Familiar damage",
 	"explp": "Blast damage", "fishing": "Fishing power",
+	"acc_melee": "Melee accuracy", "acc_ranged": "Ranged accuracy", "acc_magic": "Magic accuracy",
 }
 const PCT_STATS := ["speedp", "luck", "dmgp", "minep", "mspeed", "armorp", "crit", "critd", "allp", "xpp", "meleep", "rangedp", "forage", "thorns", "arc", "magicp", "manareg", "minionp", "explp"]

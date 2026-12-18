@@ -8,7 +8,7 @@ const INV := 36
 const HOT := 6
 const CHEST := 30
 const SUNFIRE_ALL := 10.0 # % to all stats once the hearth is whole
-const EQ_SLOTS := ["pick", "sword", "ranged", "helm", "chest", "boots", "lantern", "charm1", "charm2", "legs", "shield"]
+const EQ_SLOTS := ["pick", "sword", "ranged", "helm", "chest", "boots", "lantern", "charm1", "charm2", "legs", "shield", "hands"]
 
 signal changed
 signal toast(text: String, col: Color)
@@ -55,6 +55,7 @@ func fresh(seed: int) -> Dictionary:
 		"quests": [], "qdone": 0, "buff": {}, "story": {}, "pending": ["intro"], "st": {}, "rings": [0],
 		"settings": {"sfx": true, "music": true, "vib": true, "shake": true}, "world": {},
 		"food": 100.0, "look": {}, "bg": "", "hunt": {}, "boat": false,
+		"trader": {"next": 300.0, "left": 0.0, "stock": [], "x": 0.0, "y": 0.0},
 	}
 
 
@@ -142,6 +143,10 @@ func load_game() -> bool:
 	world.from_save(s.get("world", {}))
 	_restore_meta()
 	s["world"] = {}
+	for q in s["quests"]:
+		q["target"] = D.RENAMED.get(str(q.get("target", "")), q.get("target", ""))
+		for rw in q.get("reward", []):
+			rw[0] = D.RENAMED.get(str(rw[0]), rw[0])
 	ensure_quests()
 	_dirty = true
 	return true
@@ -443,7 +448,7 @@ func item_stats(it: Dictionary) -> Dictionary:
 	var m := 1.0 + 0.12 * int(it.get("lv", 0))
 	var out := {}
 	for k in base:
-		if k in ["chain", "pierce", "poison", "burn", "freeze"]:
+		if k in ["chain", "pierce", "poison", "burn", "freeze"] or k.begins_with("acc_"):
 			out[k] = base[k]
 		else:
 			out[k] = float(base[k]) * m
@@ -457,7 +462,11 @@ func upgrade_cost(it: Dictionary) -> Dictionary:
 	if t <= 0:
 		return {"wood": n * 2, "stone": n * 2}
 	var c := {}
-	c[D.METALS[t - 1]["id"] + "_bar"] = n
+	var up: Dictionary = item(it["id"]).get("up", {})
+	if up.is_empty():
+		c[D.METALS[t - 1]["id"] + "_bar"] = n
+	for k in up:
+		c[k] = n * int(up[k])
 	if lv >= 5 and lv % 5 == 4:
 		c[D.GEMS[t - 1]["id"]] = 1 + lv / 10
 	return c
@@ -488,7 +497,7 @@ func stats() -> Dictionary:
 		"luck": 0.0, "dmgp": 0.0, "minep": 0.0, "mspeed": 0.0, "armorp": 0.0, "crit": 5.0, "critd": 50.0, "allp": 0.0, "xpp": 0.0,
 		"thorns": 0.0, "poison": 0.0, "burn": 0.0, "chain": 0.0, "freeze": 0.0, "pierce": 0.0, "arc": 0.0, "meleep": 0.0,
 		"rangedp": 0.0, "forage": 0.0, "hunger": 0.0, "magic": 0.0, "magicp": 0.0, "maxmana": 0.0, "manareg": 0.0,
-		"minionp": 0.0, "explp": 0.0, "fishing": 0.0}
+		"minionp": 0.0, "explp": 0.0, "fishing": 0.0, "acc_melee": 0.0, "acc_ranged": 0.0, "acc_magic": 0.0}
 	# talents
 	for sk in D.SKILLS:
 		var ranks: Array = s["sk"][sk["id"]].get("t", [])
@@ -552,6 +561,118 @@ func stats() -> Dictionary:
 	_stats = out
 	_dirty = false
 	return out
+
+
+## Chance (0-1) that an attack of this style lands on a creature from this ring.
+func hit_chance(style: String, ring: int) -> float:
+	var acc: float = float(stats().get("acc_" + style, 0.0))
+	return clampf((D.BASE_HIT + acc) / 100.0 - 0.03 * ring, 0.05, 0.99)
+
+
+## The wandering trader's wares: everyday goods for how far you've come, and once
+## in a long while something rare. Each entry is {id, n, lv, price, rare}.
+func trader_stock(rng: RandomNumberGenerator) -> Array:
+	var hl := hearth_level()
+	var tc := clampi(hl + 1, 1, 8)
+	var out := []
+	var add := func(id: String, n: int, lv: int = 0, rare: bool = false) -> void:
+		var mul := 2.0 if rare else 3.0
+		out.append({"id": id, "n": n, "lv": lv, "price": maxi(1, roundi(item_value(id, lv) * mul)) * n, "rare": rare})
+	var meals := []
+	for m in D.MEALS:
+		meals.append(m["id"])
+	for i in 2:
+		add.call(meals[rng.randi() % meals.size()], rng.randi_range(1, 3))
+	add.call("tonic_%d" % rng.randi_range(1, clampi(1 + hl / 2, 1, 4)), rng.randi_range(2, 4))
+	add.call(D.METALS[rng.randi() % tc]["id"] + "_bar", rng.randi_range(3, 8))
+	var t := rng.randi_range(1, tc)
+	add.call(D.LEATHERS[t - 1][0] if rng.randf() < 0.5 else D.CLOTHS[t - 1][2], rng.randi_range(2, 5))
+	add.call("bomb" if rng.randf() < 0.6 else "return_rune", rng.randi_range(1, 3))
+	# one piece of gear of the tier you're at
+	var styles := ["%s_%d", "hide_%s_%d", "robe_%s_%d"]
+	var slot: String = D.ARMOUR_SLOTS[rng.randi() % D.ARMOUR_SLOTS.size()]
+	var gid: String = styles[rng.randi() % 3] % [slot, maxi(1, tc - 1)]
+	if ITEMS_OK(gid):
+		add.call(gid, 1)
+	# rarely, something you couldn't make yet
+	if rng.randf() < 0.06:
+		var rt := mini(8, tc + 1)
+		var pool := ["sword_%d" % rt, "ranged_%d" % rt, "staff_%d" % rt, D.GEMS[rt - 1]["id"] + "_charm",
+			styles[rng.randi() % 3] % [D.ARMOUR_SLOTS[rng.randi() % 5], rt]]
+		var rid: String = pool[rng.randi() % pool.size()]
+		if ITEMS_OK(rid):
+			add.call(rid, 1, rng.randi_range(2, 5), true)
+	return out
+
+
+static func ITEMS_OK(id: String) -> bool:
+	return D.ITEMS.has(id)
+
+
+## Buy entry i of the trader's stock. Returns true on success.
+func trader_buy(i: int) -> bool:
+	var stock: Array = s["trader"]["stock"]
+	if i < 0 or i >= stock.size():
+		return false
+	var e: Dictionary = stock[i]
+	if count("coin") < int(e["price"]):
+		return false
+	var left := add_item(e["id"], int(e["n"]), int(e["lv"]), true)
+	if left > 0:
+		# no room: take back what fit
+		remove_from(s["inv"], e["id"], int(e["n"]) - left)
+		return false
+	remove_from(s["inv"], "coin", int(e["price"]))
+	stock.remove_at(i)
+	Sfx.play("pickup")
+	changed.emit()
+	return true
+
+
+## Sell n from inventory slot i. Returns the coins earned.
+func trader_sell(i: int, n: int) -> int:
+	var it = s["inv"][i]
+	if it == null or it["id"] == "coin":
+		return 0
+	n = mini(n, int(it["n"]))
+	var got: int = item_value(it["id"], int(it.get("lv", 0))) * n
+	it["n"] = int(it["n"]) - n
+	if int(it["n"]) <= 0:
+		s["inv"][i] = null
+	add_item("coin", got)
+	Sfx.play("pickup")
+	changed.emit()
+	return got
+
+
+## What the trader pays for one of these. Buying costs three times as much.
+static func item_value(id: String, lv: int = 0) -> int:
+	var I := item(id)
+	if id == "coin":
+		return 1
+	var t: float = float(I.get("tier", 0))
+	var k: String = I["k"]
+	var base := 1.0
+	match k:
+		"mat":
+			base = 1.5
+			if id.ends_with("_bar"):
+				base = 5.0
+			for g in D.GEMS:
+				if g["id"] == id:
+					base = 20.0
+		"food":
+			base = 2.0 + float(I.get("heal", 0.0)) * 20.0
+		"potion", "bomb", "rune":
+			base = 6.0
+		"place":
+			base = 4.0
+		_:
+			base = 14.0
+	var v := base * pow(t + 1.0, 1.6) * (1.0 + 0.3 * lv)
+	if I.get("unique", false):
+		v *= 5.0
+	return maxi(1, roundi(v))
 
 
 func armor_mult(dmg: float) -> float:
@@ -763,7 +884,7 @@ func roll_loot(ring: int, kind: String, rng: RandomNumberGenerator) -> Array:
 	if kind == "pot":
 		var r := rng.randf()
 		if r < 0.3:
-			out.append([B["ore"] + "_ore", rng.randi_range(1, 3)])
+			out.append([D.ring_ore(ring), rng.randi_range(1, 3)])
 		elif r < 0.5:
 			out.append([B["food"], 1])
 		elif r < 0.7:
@@ -775,7 +896,7 @@ func roll_loot(ring: int, kind: String, rng: RandomNumberGenerator) -> Array:
 		if rng.randf() < luck / 100.0:
 			out.append(out[0].duplicate())
 	elif kind == "cache":
-		out.append([B["ore"] + "_bar", rng.randi_range(3, 6)])
+		out.append([D.ring_bar(ring), rng.randi_range(3, 6)])
 		out.append([B["food"], rng.randi_range(2, 4)])
 		if rng.randf() < 0.45:
 			out.append([B["gem"], 1])
@@ -838,7 +959,7 @@ func make_quest(rng: RandomNumberGenerator) -> Dictionary:
 		"cook": n = 2 + hl / 2
 		"have":
 			var ring := mini(hl, D.BIOMES.size() - 1)
-			target = D.BIOMES[ring]["ore"] + "_ore"
+			target = D.ring_ore(ring)
 			n = 20 + 10 * hl
 	var tier := mini(hl, D.METALS.size() - 1)
 	var reward := [[D.METALS[tier]["id"] + "_bar", 4 + 2 * hl]]

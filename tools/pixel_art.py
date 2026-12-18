@@ -1911,11 +1911,374 @@ def objects():
     out["torch"] = (o_torch(), pal)
     out["pot"] = (o_pot(), pal)
     out["hearth"] = (o_hearth(), HEARTH_PAL)
+    out["tailor"] = (o_tailor(), dict(pal, m=ramp("c84a4a"), h=ramp("9aa0aa"), cloth=ramp("d8d0b8")))
     return out
 
 
+# ---------------------------------------------------------------- 1.9: leather, cloth, farm
+
+def gauntlets(metal):
+    c = Cv()
+    one = [
+        "..XXXX.",
+        ".XXXXXX",
+        ".XXXXXX",
+        ".YYYYYY",
+        ".XXXXXX",
+        "XXXXXXX",
+        "XXXXXXX",
+        ".XXXXX.",
+        "..XXX..",
+    ]
+    c.art(7, 4, one, {"X": ("M", 3), "Y": ("g", 3)})
+    c.art(2, 3, one, {"X": ("m", None), "Y": ("g", None)})
+    # knuckle plates
+    for x in range(3, 8):
+        c.put(x, 8, "m", 3 if x % 2 else 1)
+    c.put(3, 5, "m", 0)
+    c.put(3, 6, "m", 0)
+    return c
+
+
+def coif():
+    c = Cv()
+    c.art(0, 0, [
+        "................",
+        "................",
+        ".....xxxxxx.....",
+        "....xxxxxxxx....",
+        "...xxxxxxxxxx...",
+        "..xxxxxxxxxxxx..",
+        "..xxxxxxxxxxxx..",
+        "..xxxxKKKKxxxx..",
+        "..xxxKKKKKKxxx..",
+        "..xxxKKKKKKxxx..",
+        "..xxxxKKKKxxxx..",
+        ".xxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxx.",
+        "..yyyyyyyyyyyy..",
+        "................",
+        "................"], BASEKEY)
+    for y in range(3, 6):
+        c.put(7, y, "m", 3)
+    c.put(5, 4, "m", 0)
+    c.put(4, 5, "m", 0)
+    return c
+
+
+def hood():
+    c = Cv()
+    c.art(0, 0, [
+        "................",
+        ".......x........",
+        "......xxx.......",
+        ".....xxxxx......",
+        "....xxxxxxx.....",
+        "...xxxxxxxxx....",
+        "...xxxxxxxxxx...",
+        "..xxxxKKKKxxx...",
+        "..xxxKKKKKKxxx..",
+        "..xxxKKKKKKxxx..",
+        "..xxxxKKKKxxxx..",
+        ".xxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxx.",
+        "..yyyyyyyyyyyy..",
+        "................",
+        "................"], BASEKEY)
+    c.put(6, 3, "m", 0)
+    c.put(5, 4, "m", 0)
+    c.put(4, 5, "m", 0)
+    return c
+
+
+def leather_body():
+    c = Cv()
+    c.art(0, 0, [
+        "................",
+        "................",
+        "...xxx....xxx...",
+        "..xxxxx..xxxxx..",
+        ".xxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxx.",
+        ".xxx.xxxxxx.xxx.",
+        "....xxxxxxxx....",
+        "....xxxxxxxx....",
+        "....xxxxxxxx....",
+        "....yyyyyyyy....",
+        "....xxxxxxxx....",
+        "....xxxxxxxx....",
+        "................",
+        "................",
+        "................"], BASEKEY)
+    # laces and stitching
+    for y in (4, 6, 8):
+        c.put(7, y, "g", 1)
+        c.put(8, y, "g", 1)
+    for y in range(4, 13):
+        c.put(7, y, "m", 3) if c.get(7, y) and c.get(7, y)[0] == "m" else None
+    c.put(9, 10, "g", 0)
+    return c
+
+
+def robe_top():
+    c = Cv()
+    c.art(0, 0, [
+        "................",
+        "................",
+        "...xxxx..xxxx...",
+        "..xxxxxx.xxxxx..",
+        ".xxxxxxyyxxxxxx.",
+        "xxxxxxxyyxxxxxxx",
+        "xxx.xxxyyxxx.xxx",
+        "xx..xxxyyxxx..xx",
+        "xx..xxxyyxxx..xx",
+        "....xxxyyxxx....",
+        "....yyyyyyyy....",
+        "....xxxxxxxx....",
+        "...xxxxxxxxxx...",
+        "...xxxxxxxxxx...",
+        "................",
+        "................"], BASEKEY)
+    c.put(5, 4, "m", 0)
+    c.put(5, 5, "m", 0)
+    return c
+
+
+def chaps():
+    c = Cv()
+    c.art(0, 0, [
+        "................",
+        "................",
+        "...yyyyyyyyyy...",
+        "..xxxxxxxxxxxx..",
+        "..xxxx....xxxx..",
+        "..xxxx....xxxx..",
+        "...xxxx..xxxx...",
+        "...xxxx..xxxx...",
+        "...xxxx..xxxx...",
+        "...xxxx..xxxx...",
+        "...xxxx..xxxx...",
+        "...xxxx..xxxx...",
+        "...xxxx..xxxx...",
+        "..xxxxx..xxxxx..",
+        "................",
+        "................"], BASEKEY)
+    # inner legs show cloth trousers through the open chaps
+    c.rect(6, 4, 9, 5, "k", 2)
+    for y in range(5, 13, 2):
+        c.put(3, y, "g", 1)
+        c.put(12, y, "g", 2)
+    return c
+
+
+def robe_skirt():
+    c = Cv()
+    c.art(0, 0, [
+        "................",
+        "................",
+        "....yyyyyyyy....",
+        "....xxxxxxxx....",
+        "....xxxxxxxx....",
+        "...xxxxxxxxxx...",
+        "...xxxxxxxxxx...",
+        "...xxxxxxxxxx...",
+        "..xxxxxxxxxxxx..",
+        "..xxxxxxxxxxxx..",
+        "..xxxxxxxxxxxx..",
+        ".xxxxxxxxxxxxxx.",
+        ".xxxxxxxxxxxxxx.",
+        ".yyyyyyyyyyyyyy.",
+        "................",
+        "................"], BASEKEY)
+    for y in range(4, 13):
+        c.put(5 if y < 8 else 4, y, "m", 1)
+        c.put(10 if y < 8 else 11, y, "m", 3)
+    return c
+
+
+def soft_boots(trim=True):
+    c = Cv()
+    one = [
+        "...XXXX",
+        "...XXXX",
+        "...XXXX",
+        "...XXXX",
+        "...XXXX",
+        ".XXXXXX",
+        "XXXXXXX",
+        "XXXXXXX",
+        "kkkkkkk"]
+    c.art(7, 4, one, {"X": ("M", 3), "k": ("k", 3)})
+    c.art(2, 5, one, {"X": ("m", None), "k": ("k", 2)})
+    if trim:
+        for x in range(5, 9):
+            c.put(x, 5, "g", 1)
+        for x in range(10, 14):
+            c.put(x, 4, "g", 3)
+    return c
+
+
+def vambraces(soft=False):
+    c = Cv()
+    one = [
+        ".XXXX.",
+        "XXXXXX",
+        "YYYYYY",
+        "XXXXXX",
+        "XXXXXX",
+        "YYYYYY",
+        "XXXXXX",
+        ".XXXX.",
+    ]
+    c.art(8, 3, one, {"X": ("M", 3), "Y": ("g", 3)})
+    c.art(2, 5, one, {"X": ("m", None), "Y": ("g", None)})
+    if soft:
+        # gloves: add fingers
+        for x in (2, 4, 6):
+            c.put(x, 13, "m", 2)
+        for x in (8, 10, 12):
+            c.put(x, 11, "M", 3)
+    c.put(3, 7, "m", 0)
+    return c
+
+
+def cloth_bolt():
+    c = Cv()
+    c.ell(5.0, 9.0, 3.2, 4.2, "m")
+    c.rect(5, 5, 12, 12, "m", None)
+    c.ell(12.0, 9.0, 3.0, 4.0, "m")
+    c.ell(5.0, 9.0, 1.6, 2.4, "m", 3) if False else None
+    for y in range(6, 12):
+        c.put(5, y, "m", 3)
+    c.put(5, 9, "k", 2)
+    for x in range(6, 13):
+        c.put(x, 6, "m", 0)
+    return c
+
+
+def feather():
+    c = Cv()
+    c.seg(3.0, 14.0, 12.5, 2.5, 1.8, "m", side_shade=True, taper_a=3.0)
+    c.seg(2.5, 14.5, 12.0, 3.0, 0.4, "h", sh=3)
+    return c
+
+
+def egg():
+    c = Cv()
+    c.ell(8.0, 9.2, 4.2, 5.2, "m")
+    c.put(6, 6, "white", 0)
+    c.put(6, 7, "white", 0)
+    c.put(5, 8, "m", 0)
+    return c
+
+
+def meat(cooked=False, bone=True):
+    c = Cv()
+    c.ell(8.5, 8.0, 5.6, 4.6, "m")
+    c.ell(8.5, 8.0, 3.2, 2.4, "h")
+    if bone:
+        c.seg(3.0, 13.5, 5.0, 11.0, 0.9, "bone", sh=1)
+        c.ell(2.6, 14.0, 1.2, 1.2, "bone")
+    if cooked:
+        for p in [(6, 6), (9, 7), (11, 9), (7, 10)]:
+            c.put(*p, "m", 4)
+    return c
+
+
+def drumstick(cooked=False):
+    c = Cv()
+    c.ell(9.5, 6.5, 4.6, 4.4, "m")
+    c.seg(6.0, 10.0, 3.5, 13.0, 1.0, "m", side_shade=True)
+    c.seg(4.0, 12.5, 2.5, 14.0, 0.7, "bone", sh=1)
+    c.ell(2.0, 14.3, 1.0, 1.0, "bone")
+    c.put(8, 4, "m", 0)
+    c.put(7, 5, "m", 0)
+    if cooked:
+        c.put(11, 7, "m", 4)
+        c.put(9, 8, "m", 4)
+    return c
+
+
+def coins():
+    c = Cv()
+    for (cx, cy) in [(6.0, 11.0), (10.5, 11.5), (8.0, 7.5)]:
+        c.ell(cx, cy, 3.4, 2.6, "m")
+        c.ell(cx, cy, 1.8, 1.2, "m", 3) if False else None
+    for (x, y) in [(7, 7), (5, 11), (10, 11)]:
+        c.put(x, y, "m", 4)
+        c.put(x + 1, y, "m", 3)
+    c.put(6, 6, "white", 0)
+    return c
+
+
+def omelette():
+    c = Cv()
+    c.ell(8.0, 10.0, 7.0, 3.8, "dish")
+    c.ell(8.0, 9.4, 5.0, 2.6, "m")
+    for p in [(6, 9), (9, 8), (10, 10)]:
+        c.put(*p, "h", 1)
+    return c
+
+
+def o_tailor():
+    c = Cv(16, 16)
+    c.art(0, 0, [
+        "................",
+        "................",
+        "................",
+        "................",
+        ".aaaaaaaaaaaaaa.",
+        ".bbbbbbbbbbbbbb.",
+        ".bbbbbbbbbbbbbb.",
+        ".cccccccccccccc.",
+        ".dddddddddddddd.",
+        ".cc..........cc.",
+        ".cc..........cc.",
+        ".cc..........cc.",
+        ".cc..........cc.",
+        ".cc..........cc.",
+        ".dd..........dd.",
+        "................"], BASEKEY)
+    # a folded cloth, a spool and shears on top
+    c.rect(2, 2, 6, 4, "cloth", None)
+    c.put(2, 2, "cloth", 0)
+    c.rect(8, 1, 9, 4, "w", 1)
+    c.rect(8, 2, 9, 3, "m", None)
+    c.seg(11.0, 4.0, 14.0, 1.5, 0.45, "h", sh=1)
+    c.seg(11.0, 1.5, 14.0, 4.0, 0.45, "h", sh=2)
+    # a hide hanging off the front
+    c.rect(4, 7, 8, 11, "l", None)
+    c.put(5, 12, "l", 3)
+    c.put(7, 12, "l", 3)
+    return c
+
+
+def bridge_tile(v):
+    """Planks laid over water: the water tile shows only in the gaps."""
+    img = Image.open(os.path.join(ROOT, "art", "tiles", "g_water_%d.png" % (v % 4))).convert("RGBA")
+    cols = ["9a7048", "8a6040", "a47a50", "7e5838"]
+    for i in range(4):
+        base = ramp(cols[(i + v) % 4])
+        y0 = i * 4
+        for y in range(y0, y0 + 3):
+            for x in range(16):
+                s = 1 if y == y0 else (3 if y == y0 + 2 else 2)
+                if (x + i * 5 + v) % 11 == 0 and y == y0 + 1:
+                    s = 4
+                img.putpixel((x, y), base[s] + (255,))
+        # nails at both ends
+        for x in (1, 14):
+            img.putpixel((x, y0 + 1), (60, 44, 34, 255))
+    return img
+
 # ---------------------------------------------------------------- the item list (mirrors scripts/data.gd)
 
+# [hide id, leather colour, cloth colour, trim]
+LEATHERS = [("cowhide", "9a6a40", "3aa8c8", "d8c8a0"), ("snakeskin", "6a8a3a", "7aa038", "c8d870"),
+            ("salamander_hide", "d0542a", "c8402a", "ffb050"), ("croc_hide", "4a8a7a", "2a8a6a", "c8e8d0"),
+            ("basilisk_scale", "b89a40", "c89a28", "fff0a0"), ("hoarhide", "d8e4ee", "6a90e0", "8ad0ff"),
+            ("drake_hide", "6a3ab0", "8038b8", "d0a0ff"), ("dragon_hide", "e8c060", "e0d4a8", "ff8a3a")]
+CLOTH_TRIM = ["ffd860", "ffd860", "ffd860", "ffd860", "fff0a0", "e8f4ff", "ffd860", "ff9a3a"]
 METALS = [("bronze", "c8894a"), ("iron", "70757c"), ("steel", "c8d4e0"), ("cobalt", "3f6fd8"),
           ("mithril", "8fe0e8"), ("adamant", "4fb06a"), ("orichalcum", "e8a040"), ("starmetal", "fff0b0")]
 ORES = [("copper_ore", "e0874e"), ("tin_ore", "e4ecf4"), ("iron_ore", "b04a36"), ("cobalt_ore", "3f6fd8"),
@@ -2033,6 +2396,34 @@ def items():
     out["veilpiercer"] = (crossbow("8a4aff"), base_pals("8a4aff"))
     out["wall_wood"] = (block("wood"), base_pals())
     out["wall_brick"] = (block("stone"), base_pals())
+    # 1.9: gauntlets, leather (ranged) and cloth (magic) armour
+    for t, (mid, mc) in enumerate(METALS, start=1):
+        out["hands_%d" % t] = (gauntlets(mc), base_pals(mc))
+    for t in range(1, 9):
+        hid, lc, cc, trim = LEATHERS[t - 1]
+        lp = base_pals(lc, accent=ramp(trim))
+        out["hide_helm_%d" % t] = (coif(), lp)
+        out["hide_chest_%d" % t] = (leather_body(), lp)
+        out["hide_legs_%d" % t] = (chaps(), lp)
+        out["hide_boots_%d" % t] = (soft_boots(), lp)
+        out["hide_hands_%d" % t] = (vambraces(), lp)
+        if hid != "hoarhide":
+            out[hid] = (hide(), base_pals(lc))
+        cp = base_pals(cc, accent=ramp(CLOTH_TRIM[t - 1]))
+        out["robe_helm_%d" % t] = (hood(), cp)
+        out["robe_chest_%d" % t] = (robe_top(), cp)
+        out["robe_legs_%d" % t] = (robe_skirt(), cp)
+        out["robe_boots_%d" % t] = (soft_boots(), cp)
+        out["robe_hands_%d" % t] = (vambraces(True), cp)
+    out["cloth"] = (cloth_bolt(), base_pals("d8d0b8"))
+    out["feather"] = (feather(), base_pals("f0ece0", h=ramp("b0a890")))
+    out["egg"] = (egg(), base_pals("f4e8c8"))
+    out["raw_beef"] = (meat(), base_pals("c84a4a", h=ramp("f0a0a0")))
+    out["steak"] = (meat(True), base_pals("8a4a2a", h=ramp("c07a50")))
+    out["raw_chicken"] = (drumstick(), base_pals("f0b0a0"))
+    out["roast_hen"] = (drumstick(True), base_pals("c8803a"))
+    out["omelette"] = (omelette(), base_pals("f0d060", h=ramp("8ac060")))
+    out["coin"] = (coins(), base_pals("ffcc4d"))
     return out
 
 
@@ -2147,6 +2538,10 @@ def main():
     objs.update(hearth_parts())
     for k, im in objs.items():
         im.save(os.path.join(ROOT, "art", "obj", k + ".png"))
+    for v in range(4):
+        bridge_tile(v).save(os.path.join(ROOT, "art", "tiles", "g_bridge_%d.png" % v))
+    imgs_b = bridge_tile(0)
+    imgs_b.save(os.path.join(ROOT, "art", "items", "bridge.png"))
     print("items:", len(imgs), "objects:", len(objs))
 
 
