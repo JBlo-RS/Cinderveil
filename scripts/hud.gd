@@ -311,8 +311,8 @@ func _draw_hud() -> void:
 	g.draw_texture_rect(mini_tex, mr, false)
 	g.draw_rect(Rect2(mr.get_center() - Vector2(3, 3), Vector2(9, 9)), U.OUT)
 	g.draw_rect(Rect2(mr.get_center(), Vector2(3, 3)), U.AC)
-	U.text_c(g, fb, D.BIOMES[ring]["n"], Vector2(mr.get_center().x, mr.end.y + 22), 18, U.INK, 4)
-	U.text_c(g, fb, "%d m from the hearth" % int(Vector2(c).length()), Vector2(mr.get_center().x, mr.end.y + 44), 15, U.MUT, 4)
+	U.text_c(g, fb, D.BIOMES[ring]["n"], Vector2(mr.get_center().x, mr.end.y + 36), 18, U.INK, 4)
+	U.text_c(g, fb, "%d m from the hearth" % int(Vector2(c).length()), Vector2(mr.get_center().x, mr.end.y + 58), 15, U.MUT, 4)
 	# compass to the next altar
 	var target := _compass_target(ring)
 	if target != Vector2i(999999, 0):

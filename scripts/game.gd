@@ -7,7 +7,7 @@ const SAVE := "user://cinderveil.json"
 const INV := 36
 const HOT := 6
 const CHEST := 30
-const EQ_SLOTS := ["pick", "sword", "ranged", "helm", "chest", "boots", "lantern", "charm1", "charm2"]
+const EQ_SLOTS := ["pick", "sword", "ranged", "helm", "chest", "boots", "lantern", "charm1", "charm2", "legs", "shield"]
 
 signal changed
 signal toast(text: String, col: Color)

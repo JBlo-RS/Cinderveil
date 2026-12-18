@@ -1500,21 +1500,15 @@ func boss(id: String) -> Node3D:
 
 ## Sprite sizes are in art pixels; 16 art pixels = one tile in game.
 func _bake_all() -> void:
-	var objs := {"torch": 16, "lamp": 20, "workbench": 24, "furnace": 24, "anvil": 22, "cookpot": 22, "alchemy": 24, "arcane": 26,
-		"chest": 20, "cache": 20, "planter": 18, "waystone": 24, "door": 18, "pot": 16, "roots": 18, "fiberweed": 16}
+	# items, the hearth and buildable objects are hand-drawn by tools/pixel_art.py
+	var objs := {"roots": 18, "fiberweed": 16}
 	for o in objs:
 		await shot(obj(o), "res://art/obj/%s.png" % o, objs[o], 2.6)
-	await shot(obj("hearth"), "res://art/obj/hearth.png", 44, 2.8)
 	await shot(obj("wick"), "res://art/obj/wick.png", 24, 2.4)
 	for r in D.BIOMES.size():
 		await shot(obj("altar_%d" % r), "res://art/obj/altar_%d.png" % r, 34, 2.6)
 		await shot(obj("plant_" + D.BIOMES[r]["food"]), "res://art/obj/plant_%s.png" % D.BIOMES[r]["food"], 16, 2.4)
 		await shot(obj("rock_" + D.BIOMES[r]["id"]), "res://art/obj/rock_%s.png" % D.BIOMES[r]["id"], 18, 2.4)
-	for id in D.ITEMS:
-		var I: Dictionary = D.ITEMS[id]
-		if I["k"] == "place" and id != "wall_wood" and id != "wall_brick":
-			continue
-		await shot(item(id), "res://art/items/%s.png" % id, 16, 2.4)
 	await shot(creature("player"), "res://art/mobs/player.png", 20, 2.6)
 	for id in D.ENEMIES:
 		var r: float = D.ENEMIES[id]["r"]

@@ -316,16 +316,16 @@ func _let_scroll(n: Node) -> void:
 		_let_scroll(c)
 
 
-func _cost_row(cost: Dictionary, have_check: bool = true) -> HFlowContainer:
+func _cost_row(cost: Dictionary, have_check: bool = true, isz: float = 30.0) -> HFlowContainer:
 	var r := HFlowContainer.new()
-	r.add_theme_constant_override("h_separation", 12)
+	r.add_theme_constant_override("h_separation", 10 if isz < 30.0 else 12)
 	for k in cost:
 		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 4)
-		h.add_child(_icon(k, 30))
+		h.add_theme_constant_override("separation", 3)
+		h.add_child(_icon(k, isz))
 		var have := Game.count(k)
 		var ok := have >= int(cost[k])
-		h.add_child(_lbl("%s/%s" % [U.fmt(have), U.fmt(cost[k])] if have_check else U.fmt(cost[k]), 18, U.GOOD if ok or not have_check else U.BAD, "semi"))
+		h.add_child(_lbl("%s/%s" % [U.fmt(have), U.fmt(cost[k])] if have_check else U.fmt(cost[k]), 17 if isz < 30.0 else 18, U.GOOD if ok or not have_check else U.BAD, "semi"))
 		r.add_child(h)
 	return r
 
@@ -519,16 +519,18 @@ func _bag() -> Control:
 	eqv.add_theme_constant_override("separation", 6)
 	eqv.add_child(_lbl("Gear", 18, U.MUT, "semi"))
 	# armour on the left, tools on the right, the character in the middle
-	var names := {"pick": "Pick", "sword": "Melee", "ranged": "Ranged", "helm": "Head", "chest": "Body", "boots": "Feet", "lantern": "Lantern", "charm1": "Charm", "charm2": "Charm"}
+	var names := {"pick": "Pick", "sword": "Melee", "ranged": "Ranged", "helm": "Head", "chest": "Body", "legs": "Legs", "boots": "Feet", "shield": "Shield", "lantern": "Lantern", "charm1": "Charm", "charm2": "Charm"}
 	var eq_slot := func(slot: String) -> Control:
 		var k := Game.EQ_SLOTS.find(slot)
 		var s := _slot(Game.s["eq"].get(slot), sel == -100 - k, func(): _eq_tap(k), 66.0)
 		s.tooltip_text = names[slot]
 		if Game.s["eq"].get(slot) == null:
-			var hi := {"helm": "shield", "chest": "shield", "boots": "footprints", "pick": "pickaxe", "sword": "sword", "ranged": "bow-arrow", "lantern": "flame", "charm1": "gem", "charm2": "gem"}
-			var hint := _glyph(hi[slot], 36, U.INK)
-			hint.modulate = Color(0.35, 0.3, 0.3, 0.55)
-			hint.position = Vector2(15, 13)
+			# a faded outline of what goes here
+			var hi := {"helm": "helm_1", "chest": "chest_1", "legs": "legs_1", "boots": "boots_1", "shield": "shield_1", "pick": "pick_1",
+				"sword": "sword_1", "ranged": "ranged_2", "lantern": "lantern_1", "charm1": "amber_charm", "charm2": "amber_charm"}
+			var hint := _icon(hi[slot], 48)
+			hint.modulate = Color(0.0, 0.0, 0.0, 0.45)
+			hint.position = Vector2(9, 9)
 			hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			s.add_child(hint)
 		return s
@@ -536,11 +538,11 @@ func _bag() -> Control:
 	fig.add_theme_constant_override("separation", 6)
 	var lc := VBoxContainer.new()
 	lc.add_theme_constant_override("separation", 6)
-	for sl in ["helm", "chest", "boots"]:
+	for sl in ["helm", "chest", "legs", "boots"]:
 		lc.add_child(eq_slot.call(sl))
 	fig.add_child(lc)
 	var pv := Control.new()
-	pv.custom_minimum_size = Vector2(120, 210)
+	pv.custom_minimum_size = Vector2(120, 282)
 	pv.draw.connect(func():
 		pv.draw_style_box(U.pixbox(Color("120c0a"), U.LINE.darkened(0.3), 1, 0), Rect2(Vector2.ZERO, pv.size))
 		var tx := ART.player(Game.s.get("look", ART.LOOK), "down", 0)
@@ -552,7 +554,7 @@ func _bag() -> Control:
 	fig.add_child(pv)
 	var rc := VBoxContainer.new()
 	rc.add_theme_constant_override("separation", 6)
-	for sl in ["pick", "sword", "ranged"]:
+	for sl in ["pick", "sword", "ranged", "shield"]:
 		rc.add_child(eq_slot.call(sl))
 	fig.add_child(rc)
 	eqv.add_child(fig)
@@ -611,7 +613,7 @@ func _item_detail(it: Dictionary) -> Control:
 	var nm: String = I["n"] + ("  +%d" % int(it["lv"]) if int(it.get("lv", 0)) > 0 else "")
 	tv.add_child(_lbl(nm, 24, Color(I["c"]).lightened(0.35), "bold", true))
 	var kinds := {"mat": "Material", "food": "Food", "potion": "Tonic", "place": "Buildable", "pick": "Pickaxe", "sword": "Melee weapon",
-		"ranged": "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "boots": "Foot armour", "lantern": "Lantern", "charm": "Charm",
+		"ranged": "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "legs": "Leg armour", "boots": "Foot armour", "shield": "Shield", "lantern": "Lantern", "charm": "Charm",
 		"rune": "Rune", "bomb": "Throwable", "rod": "Fishing rod", "tome": "Summoning tome"}
 	var sub: String = kinds.get(I["k"], "")
 	if I.has("tier"):
@@ -807,7 +809,7 @@ func item_popup(id: String, it = null, r = null) -> void:
 	var nm: String = I["n"] + (" x%d" % int(r["n"]) if r != null and int(r["n"]) > 1 else "")
 	tv.add_child(_lbl(nm, 26, Color(I["c"]).lightened(0.35), "bold", true))
 	var kinds := {"mat": "Material", "food": "Food", "potion": "Tonic", "place": "Buildable", "pick": "Pickaxe", "sword": "Melee weapon",
-		"ranged": "Magic staff" if I.get("magic", false) else "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "boots": "Foot armour",
+		"ranged": "Magic staff" if I.get("magic", false) else "Ranged weapon", "helm": "Head armour", "chest": "Body armour", "legs": "Leg armour", "boots": "Foot armour", "shield": "Shield",
 		"lantern": "Lantern", "charm": "Charm", "rune": "Rune", "bomb": "Throwable", "rod": "Fishing rod", "tome": "Summoning tome"}
 	var sub: String = kinds.get(I["k"], "")
 	if I.has("tier"):
@@ -906,9 +908,7 @@ func _craft() -> Control:
 	var hl := Game.hearth_level()
 	for gname in groups:
 		v.add_child(_lbl(D.STATION_NAMES[gname], 22, U.GOLD, "display"))
-		var flow := HFlowContainer.new()
-		flow.add_theme_constant_override("h_separation", 10)
-		flow.add_theme_constant_override("v_separation", 10)
+		var flow := _ugrid(CARD_W)
 		for r in D.RECIPES:
 			if r["st"] != gname:
 				continue
@@ -923,33 +923,74 @@ func _craft() -> Control:
 	return _scroll(v)
 
 
+const CARD_W := 236.0
+const CARD_H := 212.0
+
+
+## A grid of equal cards that uses the whole width: as many columns as fit.
+func _ugrid(cw: float) -> GridContainer:
+	var g := GridContainer.new()
+	g.add_theme_constant_override("h_separation", 10)
+	g.add_theme_constant_override("v_separation", 10)
+	g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var vw: float = get_viewport().get_visible_rect().size.x - 160.0
+	g.columns = maxi(1, int((vw + 10.0) / (cw + 10.0)))
+	g.resized.connect(func():
+		var c := maxi(1, int((g.size.x + 10.0) / (cw + 10.0)))
+		if c != g.columns:
+			g.columns = c)
+	return g
+
+
+## Card body shared by recipes and upgrades: icon and name on top, a fixed-height
+## middle part, and buttons along the bottom, so every card is the same size.
+func _ucard(id: String, title: String, mid: Control, btns: Array, col: Color) -> PanelContainer:
+	var card := _card(col)
+	card.custom_minimum_size = Vector2(CARD_W, CARD_H)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 6)
+	var top := HBoxContainer.new()
+	top.add_theme_constant_override("separation", 8)
+	top.add_child(_icon(id, 56))
+	var nl := _lbl(title, 17, U.INK, "semi", true)
+	nl.max_lines_visible = 2
+	nl.custom_minimum_size = Vector2(60, 64)
+	nl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	nl.add_theme_constant_override("line_spacing", -2)
+	top.add_child(nl)
+	v.add_child(top)
+	mid.custom_minimum_size.y = 52
+	mid.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(mid)
+	var bh := HBoxContainer.new()
+	bh.add_theme_constant_override("separation", 6)
+	for b: Button in btns:
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size = Vector2(0, 50)
+		bh.add_child(b)
+	v.add_child(bh)
+	card.add_child(v)
+	return card
+
+
 func _recipe_card(r: Dictionary) -> Control:
 	var I: Dictionary = Game.item(r["out"])
 	var ok := Game.recipe_ok(r)
 	var locked := Game.hearth_level() < int(r["hl"])
-	var card := _card(Color(U.AC, 0.07) if ok else Color(1, 1, 1, 0.035))
-	card.custom_minimum_size = Vector2(430, 0)
-	_tap_to_open(card, func(): item_popup(r["out"], null, r))
-	var h := HBoxContainer.new()
-	h.add_theme_constant_override("separation", 10)
-	h.add_child(_icon(r["out"], 60))
-	var mid := VBoxContainer.new()
-	mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var nm: String = I["n"] + (" x%d" % int(r["n"]) if int(r["n"]) > 1 else "")
-	mid.add_child(_lbl(nm, 19, U.INK, "semi", true))
+	var mid: Control
 	if locked:
-		mid.add_child(_lbl("Needs %d ember shards" % int(r["hl"]), 16, U.BAD, "body", true))
+		mid = _lbl("Needs %d ember shards" % int(r["hl"]), 16, U.BAD, "body", true)
 	else:
-		mid.add_child(_cost_row(r["cost"]))
-	h.add_child(mid)
-	var bv := VBoxContainer.new()
-	bv.add_child(_btn("Make", func(): Game.craft(r, 1), U.AC, ok, 92))
+		mid = _cost_row(r["cost"], true, 26)
+	var btns := [_btn("Make", func(): Game.craft(r, 1), U.AC, ok)]
 	var mx := Game.max_craft(r)
 	if int(I["stack"]) > 1 and mx > 1:
 		var n := mini(mx, 10)
-		bv.add_child(_btn("x%d" % n, func(): Game.craft(r, n), Color(1, 1, 1, 0.12), true, 92))
-	h.add_child(bv)
-	card.add_child(h)
+		btns.append(_btn("x%d" % n, func(): Game.craft(r, n), Color(1, 1, 1, 0.12), true))
+	var card := _ucard(r["out"], nm, mid, btns, Color(U.AC, 0.07) if ok else Color(1, 1, 1, 0.035))
+	_tap_to_open(card, func(): item_popup(r["out"], null, r))
 	return card
 
 
@@ -957,28 +998,15 @@ func _upgrades() -> Control:
 	var v := VBoxContainer.new()
 	v.add_theme_constant_override("separation", 8)
 	v.add_child(_lbl("Upgrade equipped gear  ·  +12% stats per level, no limit", 18, U.MUT, "semi"))
-	var flow := HFlowContainer.new()
-	flow.add_theme_constant_override("h_separation", 10)
-	flow.add_theme_constant_override("v_separation", 10)
+	var flow := _ugrid(CARD_W)
 	for slot in Game.EQ_SLOTS:
 		var it = Game.s["eq"].get(slot)
 		if it == null:
 			continue
 		var cost := Game.upgrade_cost(it)
-		var card := _card()
-		card.custom_minimum_size = Vector2(430, 0)
-		var h := HBoxContainer.new()
-		h.add_theme_constant_override("separation", 10)
-		h.add_child(_icon(it["id"], 56))
-		var mid := VBoxContainer.new()
-		mid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		mid.add_child(_lbl("%s  +%d → +%d" % [Game.item(it["id"])["n"], int(it["lv"]), int(it["lv"]) + 1], 18, U.INK, "semi", true))
-		mid.add_child(_cost_row(cost))
-		h.add_child(mid)
 		var sl: String = slot
-		h.add_child(_btn("Upgrade", func(): Game.upgrade(sl), U.GOLD, Game.can_afford(cost), 110))
-		card.add_child(h)
-		flow.add_child(card)
+		var title := "%s  +%d → +%d" % [Game.item(it["id"])["n"], int(it["lv"]), int(it["lv"]) + 1]
+		flow.add_child(_ucard(it["id"], title, _cost_row(cost, true, 26), [_btn("Upgrade", func(): Game.upgrade(sl), U.GOLD, Game.can_afford(cost))], Color(1, 1, 1, 0.04)))
 	v.add_child(flow)
 	return v
 
@@ -1547,6 +1575,21 @@ func _settings() -> Control:
 			Game.s["settings"][key] = not Game.setting(key)
 			_build(), U.AC if on else Color(1, 1, 1, 0.1), true, 110))
 		v.add_child(h)
+	v.add_child(_lbl("Updates", 22, U.GOLD, "display"))
+	var uh := HBoxContainer.new()
+	uh.add_theme_constant_override("separation", 12)
+	var ul := _lbl("Version %s.  %s" % [Updater.version(), Updater.status_text()], 18, U.INK, "body", true)
+	uh.add_child(ul)
+	if Updater.state == "available":
+		uh.add_child(_btn("Download %s" % Updater.latest, func(): Updater.download(), Color("6ad08a"), true, 220))
+	else:
+		uh.add_child(_btn("Check now", func():
+			if not Updater.changed.is_connected(_build):
+				Updater.changed.connect(_build, CONNECT_ONE_SHOT)
+			Updater.check()
+			_build(), Color(1, 1, 1, 0.12), Updater.state != "checking", 170))
+	v.add_child(uh)
+	v.add_child(_lbl("Updates download in your browser. Open the file when it finishes and tap Install; your world is kept.", 16, U.MUT, "body", true))
 	v.add_child(_lbl("How to play", 22, U.GOLD, "display"))
 	v.add_child(_lbl("Drag on the left half of the screen to move. Hold the big button to fight creatures in reach, or mine the wall you're facing. The hand button uses your selected hotbar item: place it, eat it, or drink it. The footprints button dodges. When you're next to a station, chest or the hearth, a gold button appears to open it.", 18, U.INK, "body", true))
 	for t in D.TIPS:

@@ -67,6 +67,13 @@ func _ready() -> void:
 	play = PLAY.new()
 	add_child(play)
 	await frames(20)
+	var hc: Vector2i = play.tile_of(play.pp)
+	var px := 2
+	for st in ["workbench", "furnace", "anvil", "cookpot", "chest", "alchemy", "torch"]:
+		play.world.set_block(hc.x + px, hc.y + 2, D.bid(st))
+		px += 1
+	play._update_chunks(true)
+	await frames(6)
 	await snap("hearth")
 	# give some kit so the HUD has things in it
 	for id in ["copper_pick" if Game.D.ITEMS.has("copper_pick") else "pick_1", "sword_1", "ranged_1", "helm_1", "lantern_1"]:
@@ -154,6 +161,23 @@ func _ready() -> void:
 	play.menu.open_tab("craft", {"station": "anvil"})
 	await frames(6)
 	await snap("menu_anvil")
+	Game.add_item("legs_1", 1)
+	Game.add_item("shield_1", 1)
+	Game.add_item("chest_1", 1)
+	for ii in Game.INV:
+		var x = Game.s["inv"][ii]
+		if x != null and x["id"] in ["legs_1", "shield_1", "chest_1", "helm_1"]:
+			Game.equip(ii)
+	play.menu.open_tab("bag")
+	await frames(6)
+	await snap("menu_bag_gear")
+	get_window().size = Vector2i(1600, 1000)
+	play.menu.open_tab("craft", {"station": "anvil"})
+	await frames(8)
+	await snap("menu_anvil_tablet")
+	get_window().size = Vector2i(1280, 720)
+	play.menu.open_tab("craft", {"station": "anvil"})
+	await frames(6)
 	for r in D.RECIPES:
 		if r["out"] == "sword_2":
 			play.menu.item_popup("sword_2", null, r)

@@ -357,7 +357,7 @@ static var BLOCK_ID := {}
 static var GROUNDS: Array = []
 static var GROUND_ID := {}
 static var GEAR_NAMES := {
-	"pick": "Pickaxe", "sword": "Sword", "ranged": "", "helm": "Helm", "chest": "Cuirass", "boots": "Greaves",
+	"pick": "Pickaxe", "sword": "Sword", "ranged": "", "helm": "Helm", "chest": "Chestplate", "legs": "Platelegs", "boots": "Boots", "shield": "Shield",
 }
 const RANGED_NAMES := ["Sling", "Shortbow", "Flamebow", "Glass Repeater", "Gilded Longbow", "Rime Crossbow", "Duskwood Bow", "Starfall Bow"]
 
@@ -393,6 +393,10 @@ static func gear_stats(slot: String, t: int) -> Dictionary:
 			return {"armor": 5.0 * a, "maxhp": 20.0 * a}
 		"boots":
 			return {"armor": 2.4 * a, "maxhp": 8.0 * a, "speedp": 2.0 + t * 0.5}
+		"legs":
+			return {"armor": 4.0 * a, "maxhp": 14.0 * a}
+		"shield":
+			return {"armor": 3.5 * a, "maxhp": 6.0 * a, "thorns": 4.0 + t * 1.5}
 	return {}
 
 
@@ -463,7 +467,7 @@ static func _build_items() -> void:
 	# gear
 	for t in range(1, 9):
 		var M: Dictionary = METALS[t - 1]
-		for slot in ["pick", "sword", "ranged", "helm", "chest", "boots"]:
+		for slot in ["pick", "sword", "ranged", "helm", "chest", "legs", "boots", "shield"]:
 			var nm: String = RANGED_NAMES[t - 1] if slot == "ranged" else M["n"] + " " + GEAR_NAMES[slot]
 			var d := {"n": nm, "k": slot, "tier": t, "c": M["c"], "stack": 1, "stats": gear_stats(slot, t)}
 			if slot == "pick":
@@ -620,13 +624,19 @@ static func _build_recipes() -> void:
 		var hc := {bar: 8}
 		var cc := {bar: 12}
 		var bc := {bar: 6}
+		var lc := {bar: 10}
+		var shc := {bar: 7, "wood": 3}
 		if mat != "":
 			hc[mat] = 2
 			cc[mat] = 4
 			bc[mat] = 2
+			lc[mat] = 3
+			shc[mat] = 2
 		_r("helm_%d" % t, 1, hc, st)
 		_r("chest_%d" % t, 1, cc, st)
+		_r("legs_%d" % t, 1, lc, st)
 		_r("boots_%d" % t, 1, bc, st)
+		_r("shield_%d" % t, 1, shc, st)
 	for g in GEMS.size():
 		var bar: String = METALS[g]["id"] + "_bar"
 		_r(GEMS[g]["id"] + "_charm", 1, {GEMS[g]["id"]: 3, bar: 4}, "anvil" if g < 5 else "arcane")

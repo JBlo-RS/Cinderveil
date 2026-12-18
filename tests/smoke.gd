@@ -111,6 +111,25 @@ func _ready() -> void:
 	await frames(2)
 	var ftxt := _texts(play.menu.body)
 	check("Copper Bar" in ftxt and not "Copper Sword" in ftxt, "furnace shows only furnace recipes")
+	# recipe cards are all the same size and fill the width
+	play.menu.open_tab("craft", {"station": "anvil"})
+	await frames(4)
+	var grids: Array = play.menu.body.find_children("*", "GridContainer", true, false)
+	var sizes := {}
+	var cols := 0
+	for gg in grids:
+		cols = maxi(cols, gg.columns)
+		for cd in gg.get_children():
+			sizes[Vector2i(cd.size)] = true
+	var hs := {}
+	var wmin := 99999
+	var wmax := 0
+	for sz: Vector2i in sizes:
+		hs[sz.y] = true
+		wmin = mini(wmin, sz.x)
+		wmax = maxi(wmax, sz.x)
+	check(grids.size() > 0 and hs.size() == 1 and wmax - wmin <= 8, "anvil recipe cards are one size %s" % str(sizes.keys()))
+	check(cols >= 3, "recipe grid uses several columns (%d)" % cols)
 	play.menu.open_tab("craft")
 	await frames(2)
 	var htxt := _texts(play.menu.body)
@@ -151,6 +170,53 @@ func _ready() -> void:
 	play.drops.clear()
 	await frames(2)
 	check(not get_tree().paused, "unpaused after closing menu")
+	# every item has a picture
+	var noart := 0
+	for id in D.ITEMS:
+		if ART.item(id) == null:
+			noart += 1
+			print("no picture: ", id)
+	check(noart == 0, "every item has a picture")
+	# leg and shield slots
+	Game.s["inv"][Game.HOT] = {"id": "legs_2", "n": 1, "lv": 0}
+	var a0: float = Game.stats()["armor"]
+	Game.equip(Game.HOT)
+	check(Game.s["eq"].get("legs") != null and float(Game.stats()["armor"]) > a0, "platelegs go in the leg slot and add armour")
+	Game.s["inv"][Game.HOT] = {"id": "shield_2", "n": 1, "lv": 0}
+	Game.equip(Game.HOT)
+	check(Game.s["eq"].get("shield") != null, "shield goes in the shield slot")
+	play.menu.open_tab("bag")
+	await frames(2)
+	play.menu.close()
+	# creatures only notice you up close
+	play.mobs.clear()
+	play.dead_t = 0.0
+	var sbase: Vector2i = play.tile_of(play.pp)
+	for yy in range(-3, 4):
+		for xx in range(-12, 13):
+			Game.world.set_block(sbase.x + xx, sbase.y + yy, D.bid("air"))
+	await frames(2)
+	var fmob = play.make_mob("grub", play.pp + Vector2(play.TS * 10.0, 0), 0.0)
+	play.mobs.append(fmob)
+	for k in 60:
+		play._mobs(0.05)
+	check(not fmob.aggro and (fmob.p - play.pp).length() > play.TS * 7.5, "a creature 10 tiles away doesn't come for you")
+	var nmob = play.make_mob("grub", play.pp + Vector2(play.TS * 2.0, 0), 0.0)
+	play.mobs.append(nmob)
+	play._mobs(0.05)
+	check(nmob.aggro, "a creature 2 tiles away notices you")
+	play.mobs.clear()
+	# no hitting through two walls that meet at a corner
+	var wbk := D.bid("wall_brick")
+	Game.world.set_block(sbase.x + 1, sbase.y, wbk)
+	Game.world.set_block(sbase.x, sbase.y + 1, wbk)
+	var la: Vector2 = (Vector2(sbase) + Vector2(0.5, 0.5)) * play.TS
+	var lb: Vector2 = (Vector2(sbase) + Vector2(1.5, 1.5)) * play.TS
+	check(not play._los(la, lb), "no line of sight through a diagonal wall gap")
+	Game.world.set_block(sbase.x + 1, sbase.y, D.bid("air"))
+	check(play._los(la, lb), "line of sight once the corner is open")
+	Game.world.set_block(sbase.x, sbase.y + 1, D.bid("air"))
+	check(Updater.newer("1.10.0", "1.9.2") and not Updater.newer("1.6.0", "1.6.0") and not Updater.newer("1.5.9", "1.6.0"), "version compare")
 	# food + potion
 	play.mobs.clear()
 	play.dead_t = 0.0

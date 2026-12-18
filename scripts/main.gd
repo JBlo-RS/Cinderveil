@@ -46,6 +46,39 @@ func _title() -> void:
 	l.add_theme_color_override("font_color", U.MUT)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(l)
+	# update notice, top right
+	var up := VBoxContainer.new()
+	up.anchor_left = 1.0
+	up.anchor_right = 1.0
+	up.offset_left = -330.0
+	up.offset_right = -24.0
+	up.offset_top = 20.0
+	up.alignment = BoxContainer.ALIGNMENT_END
+	title.add_child(up)
+	var vl := Label.new()
+	vl.add_theme_font_override("font", U.font("body"))
+	vl.add_theme_font_size_override("font_size", 16)
+	vl.add_theme_color_override("font_color", U.DIM)
+	vl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	up.add_child(vl)
+	var ub := _button("Update", Color("6ad08a"))
+	ub.custom_minimum_size = Vector2(300, 56)
+	ub.add_theme_font_size_override("font_size", 26)
+	ub.visible = false
+	ub.pressed.connect(func(): Updater.download())
+	up.add_child(ub)
+	var show := func():
+		vl.text = "Version %s" % Updater.version()
+		if Updater.state == "available":
+			vl.text = "Version %s is out! You have %s." % [Updater.latest, Updater.version()]
+			ub.text = "Download update"
+		ub.visible = Updater.state == "available"
+	Updater.changed.connect(func():
+		if is_instance_valid(ub):
+			show.call())
+	show.call()
+	if Updater.state == "idle" and DisplayServer.get_name() != "headless":
+		Updater.check()
 
 
 func _button(text: String, col: Color) -> Button:
@@ -101,7 +134,7 @@ func _draw_title() -> void:
 	if ht:
 		var k := 6.0
 		var s := Vector2(ht.get_width(), ht.get_height()) * k
-		title.draw_texture_rect(ht, Rect2((c - Vector2(s.x * 0.5, s.y * 0.62)).round(), s), false)
+		title.draw_texture_rect(ht, Rect2((c - Vector2(s.x * 0.5, s.y * 0.48)).round(), s), false)
 	for e in embers:
 		var y: float = fmod(e[1] - t * e[2] + 1.0, 1.0)
 		var x: float = e[0] + sin(t * 0.7 + e[4] * 9.0) * 0.02

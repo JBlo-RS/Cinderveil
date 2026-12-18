@@ -46,6 +46,11 @@ class Mob:
 	var phase2 := false
 	var hidden := false
 	var beam_a := 0.0
+	var aggro := false
+	var home := Vector2.ZERO
+	var wdir := Vector2.ZERO
+	var wt := 0.0
+	var lose := 0.0
 	var beam_dir := 1.0
 	var kills := 0
 	var wave := 0
@@ -579,6 +584,8 @@ func _melee(st: Dictionary, dir: Vector2) -> void:
 			continue
 		if absf(dir.angle_to(to)) > arc * 0.5 and to.length() / TS > m.r + 0.3:
 			continue
+		if not _los(pp, m.p):
+			continue
 		_hit_mob(m, float(st["melee"]) + float(st["mine"]) * float(st.get("t_pickhand", 0.0)) / 100.0, st, dir, "melee")
 		hit_any = true
 	if hit_any:
@@ -1039,13 +1046,22 @@ func _box_hits(p: Vector2, rr: float, player: bool) -> bool:
 	return false
 
 
+## Clear line between two points: no wall on the way, and no squeezing
+## diagonally between two walls that meet at a corner.
 func _los(a: Vector2, b: Vector2) -> bool:
 	var d := b - a
-	var n := int(d.length() / (TS * 0.4)) + 1
-	for i in range(1, n):
+	var n := int(d.length() / (TS * 0.2)) + 1
+	var prev := Vector2i(floori(a.x / TS), floori(a.y / TS))
+	for i in range(1, n + 1):
 		var p := a + d * (float(i) / n)
-		if world.solid(floori(p.x / TS), floori(p.y / TS)):
+		var c := Vector2i(floori(p.x / TS), floori(p.y / TS))
+		if c == prev:
+			continue
+		if i < n and world.solid(c.x, c.y):
 			return false
+		if c.x != prev.x and c.y != prev.y and world.solid(c.x, prev.y) and world.solid(prev.x, c.y):
+			return false
+		prev = c
 	return true
 
 
@@ -1241,7 +1257,7 @@ func _mobs(dt: float) -> void:
 		# touch damage
 		if not m.hidden and dead_t <= 0.0:
 			var d := (m.p - pp).length()
-			if d < (m.r + PR) * TS * 0.92:
+			if d < (m.r + PR) * TS * 0.92 and _los(m.p, pp):
 				hurt(m.dmg, m.p)
 		if not m.boss and (m.p - pp).length() > TS * 34.0:
 			dead.append(m)
@@ -1272,6 +1288,21 @@ func _mob_ai(m: Mob, dt: float) -> void:
 	if dead_t > 0.0 or dist > 26.0:
 		m.v = m.v.move_toward(Vector2.ZERO, TS * 10.0 * dt)
 		return
+	# creatures only notice you when you're close and in sight (or you hit them)
+	if not m.aggro:
+		if dist < 2.5 or dist < 6.5 and _los(m.p, pp):
+			_alert(m)
+		else:
+			_wander(m, dt)
+			return
+	elif dist > 14.0 or dist > 7.0 and not _los(m.p, pp):
+		m.lose += dt
+		if m.lose > 5.0:
+			m.aggro = false
+			m.home = m.p
+			m.lose = 0.0
+	else:
+		m.lose = 0.0
 	var dir := _path_dir(m)
 	match ai:
 		"chase", "swarm", "tank", "trail":
@@ -1336,6 +1367,29 @@ func _mob_ai(m: Mob, dt: float) -> void:
 						_enemy_shot(m.p, (pp - m.p).normalized(), m.dmg, Color(m.def["shot"]), 7.0)
 
 
+## Wakes a creature and any sleepy neighbours of the same pack.
+func _alert(m: Mob) -> void:
+	if m.aggro:
+		return
+	m.aggro = true
+	m.lose = 0.0
+	for o: Mob in mobs:
+		if o != m and not o.aggro and not o.boss and (o.p - m.p).length() < TS * 4.0:
+			o.aggro = true
+
+
+func _wander(m: Mob, dt: float) -> void:
+	if m.home == Vector2.ZERO:
+		m.home = m.p
+	m.wt -= dt
+	if m.wt <= 0.0:
+		m.wt = rng.randf_range(1.2, 3.2)
+		m.wdir = Vector2.ZERO if rng.randf() < 0.4 else Vector2.from_angle(rng.randf() * TAU)
+		if (m.p - m.home).length() > TS * 3.5:
+			m.wdir = (m.home - m.p).normalized()
+	m.v = m.v.move_toward(m.wdir * m.spd * 0.3, TS * 8.0 * dt)
+
+
 func _free_spot_near(c: Vector2, d0: float, d1: float) -> Vector2:
 	for i in 10:
 		var a := rng.randf() * TAU
@@ -1360,6 +1414,7 @@ func _enemy_shot(from: Vector2, dir: Vector2, dmg: float, col: Color, speed: flo
 func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) -> void:
 	if m.hidden or m.hp <= 0.0:
 		return
+	_alert(m)
 	var crit := rng.randf() * 100.0 < float(st["crit"])
 	var mhp: float = st["maxhp"]
 	var mult := 1.0
@@ -1721,7 +1776,9 @@ func _boss_start(m: Mob, pat: String) -> void:
 			for i in n:
 				var spot := _free_spot_near(m.p, 1.5, 3.0)
 				if spot != Vector2.ZERO:
-					mobs.append(make_mob(id, spot, maxf(0.0, m.pw - 0.5)))
+					var mm := make_mob(id, spot, maxf(0.0, m.pw - 0.5))
+					mm.aggro = true
+					mobs.append(mm)
 			m.state = "slam"
 			m.t = 0.6
 			Sfx.play("summon")
