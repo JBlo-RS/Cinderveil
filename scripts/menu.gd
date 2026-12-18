@@ -519,8 +519,11 @@ func _bag() -> Control:
 	eqv.add_theme_constant_override("separation", 6)
 	eqv.add_child(_lbl("Gear", 18, U.MUT, "semi"))
 	# armour on the left, tools on the right, the character in the middle
-	var names := {"pick": "Pick", "sword": "Melee", "ranged": "Ranged", "helm": "Head", "chest": "Body", "legs": "Legs", "boots": "Feet", "shield": "Shield", "lantern": "Lantern", "charm1": "Charm", "charm2": "Charm"}
+	var names := {"pick": "Pick", "sword": "Weapon", "ranged": "Weapon", "helm": "Head", "chest": "Body", "legs": "Legs", "boots": "Feet", "shield": "Shield", "lantern": "Lantern", "charm1": "Charm", "charm2": "Charm"}
 	var eq_slot := func(slot: String) -> Control:
+		# swords, bows and staffs share one weapon slot
+		if slot == "weapon":
+			slot = Game.weapon_slot() if Game.weapon_slot() != "" else "sword"
 		var k := Game.EQ_SLOTS.find(slot)
 		var s := _slot(Game.s["eq"].get(slot), sel == -100 - k, func(): _eq_tap(k), 66.0)
 		s.tooltip_text = names[slot]
@@ -554,7 +557,7 @@ func _bag() -> Control:
 	fig.add_child(pv)
 	var rc := VBoxContainer.new()
 	rc.add_theme_constant_override("separation", 6)
-	for sl in ["pick", "sword", "ranged", "shield"]:
+	for sl in ["pick", "weapon", "shield"]:
 		rc.add_child(eq_slot.call(sl))
 	fig.add_child(rc)
 	eqv.add_child(fig)
@@ -592,7 +595,7 @@ func _stat_block() -> Control:
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 18)
 	var rows := [["Health", U.fmt(st["maxhp"])], ["Armour", U.fmt(st["armor"])], ["Melee", U.fmt(st["melee"])],
-		["Ranged", U.fmt(st["ranged"]) if float(st["ranged"]) > 0.0 else "-"], ["Mining power", U.fmt(st["mine"])],
+		["Ranged", U.fmt(st["ranged"]) if float(st["ranged"]) > 0.0 else "-"], ["Magic", U.fmt(st["magic"]) if float(st["magic"]) > 0.0 else "-"], ["Mining power", U.fmt(st["mine"])],
 		["Pickaxe tier", str(st["pick"])], ["Crit", "%d%%" % int(st["crit"])], ["Move speed", "%.1f" % float(st["speed"])],
 		["Light", "%.1f" % float(st["light"])], ["Loot bonus", "%d%%" % int(st["luck"])]]
 	for r in rows:
@@ -677,6 +680,8 @@ func _info(it: Dictionary, compare: bool = true, made_at: bool = true) -> VBoxCo
 		var other := {}
 		var other_n := ""
 		var slot := "" if k == "charm" else Game.eq_slot_for(id)
+		if slot in ["sword", "ranged"] and Game.weapon_slot() != "":
+			slot = Game.weapon_slot()
 		if compare and slot != "" and Game.s["eq"].get(slot) != null:
 			var e: Dictionary = Game.s["eq"][slot]
 			other = Game.item_stats(e)
@@ -1378,6 +1383,7 @@ func _journal() -> Control:
 		var vv := VBoxContainer.new()
 		vv.add_child(_lbl(bd["n"] if k > 0 else "???", 19, Color(bd["c"]).lightened(0.3) if k > 0 else U.DIM, "semi"))
 		vv.add_child(_lbl("%s  ·  defeated %d times" % [D.BIOMES[r]["n"], k] if k > 0 else D.BIOMES[r]["n"], 15, U.MUT, "body", true))
+		vv.add_child(_lbl("Weak to %s  ·  resists %s" % [D.STYLE_NAMES[bd["weak"]], D.STYLE_NAMES[bd["res"]]], 15, Color("9cff6a"), "body", true))
 		c.add_child(vv)
 		bf.add_child(c)
 	v.add_child(bf)
@@ -1591,7 +1597,7 @@ func _settings() -> Control:
 	v.add_child(uh)
 	v.add_child(_lbl("Updates download in your browser. Open the file when it finishes and tap Install; your world is kept.", 16, U.MUT, "body", true))
 	v.add_child(_lbl("How to play", 22, U.GOLD, "display"))
-	v.add_child(_lbl("Drag on the left half of the screen to move. Hold the big button to fight creatures in reach, or mine the wall you're facing. The hand button uses your selected hotbar item: place it, eat it, or drink it. The footprints button dodges. When you're next to a station, chest or the hearth, a gold button appears to open it.", 18, U.INK, "body", true))
+	v.add_child(_lbl("Drag on the left half of the screen to move. Hold the big button to fight creatures in reach, or mine the wall you're facing. The hand button uses your selected hotbar item: place it, eat it, or drink it. The footprints button dodges. You fight with one weapon at a time (a sword, a bow or a staff), and every creature is weak to one style and resists another: green damage numbers mean you hit its weakness. When you're next to a station, chest or the hearth, a gold button appears to open it.", 18, U.INK, "body", true))
 	for t in D.TIPS:
 		v.add_child(_lbl("•  " + t, 17, U.MUT, "body", true))
 	v.add_child(_lbl("Danger zone", 22, U.BAD, "display"))
@@ -1678,7 +1684,7 @@ func altar(a: Dictionary) -> void:
 		var bd: Dictionary = D.BOSSES[bid]
 		title = bd["n"]
 		if kills == 0:
-			text = "%s sleeps here.\n\n\"%s\"\n\nWake it? Step out of the ring to give up the fight." % [bd["n"], bd["t"]]
+			text = "%s sleeps here.\n\n\"%s\"\n\nWeak to %s, resists %s.\n\nWake it? Step out of the ring to give up the fight." % [bd["n"], bd["t"], D.STYLE_NAMES[bd["weak"]], D.STYLE_NAMES[bd["res"]]]
 		else:
 			text = "%s has been beaten %d times. Its echo can be woken again, stronger, for more loot." % [bd["n"], kills]
 	else:

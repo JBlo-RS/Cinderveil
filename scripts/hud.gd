@@ -355,7 +355,8 @@ func _draw_hud() -> void:
 			if (m.p - play.pp).length() < D.TS * 3.0:
 				near_enemy = true
 				break
-		var tool_id = Game.s["eq"].get("sword" if near_enemy and Game.s["eq"].get("sword") != null else "pick")
+		var ws: String = Game.weapon_slot()
+		var tool_id = Game.s["eq"].get(ws if near_enemy and ws != "" else "pick")
 		_round_btn(act_c(), 86, "sword" if near_enemy else "pickaxe", Color(0.2, 0.14, 0.11, 0.88), press_fx.has("act") or play.action_held, "", tool_id["id"] if tool_id != null else "")
 		var sel = Game.selected()
 		_round_btn(use_c(), 52, "hand", Color(0.16, 0.11, 0.09, 0.85), press_fx.has("use"), "", sel["id"] if sel != null else "")
@@ -383,8 +384,9 @@ func _draw_hud() -> void:
 		U.draw_icon(g, "skull", r.position + Vector2(-26, 11), 30, U.INK)
 		var nm: String = m.def["n"] + ("  +%d" % m.kills if m.kills > 0 else "")
 		U.text_c(g, f, nm, Vector2(sz.x * 0.5, r.end.y + 22), 20, U.INK, 4)
+		U.text_c(g, f, "Weak to %s  ·  resists %s" % [D.STYLE_NAMES[m.def["weak"]], D.STYLE_NAMES[m.def["res"]]], Vector2(sz.x * 0.5, r.end.y + 44), 15, Color("9cff6a"), 4)
 	# toasts
-	var ty := 106.0 if play.boss else 70.0
+	var ty := 128.0 if play.boss else 70.0
 	for x in toasts:
 		var a := clampf(x["life"] * 2.0, 0.0, 1.0)
 		var tw := fb.get_string_size(x["t"], HORIZONTAL_ALIGNMENT_LEFT, -1, 20).x + 36

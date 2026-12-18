@@ -187,3 +187,59 @@ static func minion(col: Color) -> Texture2D:
 	var t := ImageTexture.create_from_image(img)
 	_c[key] = t
 	return t
+
+
+# ---------------- the great hearth ----------------
+# Socket pixels on the seven shard stones (in the base picture), first boss first.
+const HEARTH_SOCKETS := [Vector2(43, 72), Vector2(14, 68), Vector2(7, 60), Vector2(27, 53), Vector2(59, 53), Vector2(79, 60), Vector2(72, 68)]
+const HEARTH_MID := Vector2(44, 84) # middle of the dais in the base picture
+
+
+## Draws the great hearth with its dais centred on `at`. k = screen pixels per art pixel.
+## level = shards returned: each one lights a stone and the ember above the fire grows brighter.
+static func draw_hearth(ci: CanvasItem, at: Vector2, k: float, t: float, level: int, title: bool) -> void:
+	var base := tex("res://art/obj/hearth.png")
+	if base == null:
+		return
+	var o := (at - HEARTH_MID * k).round()
+	var gl := glow()
+	var fire_c := o + Vector2(44, 10) * k
+	var pulse := 1.0 + sin(t * 2.1) * 0.05 + sin(t * 6.7) * 0.02
+	var heat := 0.5 + 0.07 * level
+	if not title:
+		ci.draw_texture_rect(gl, Rect2(fire_c - Vector2(64, 64) * k * pulse, Vector2(128, 128) * k * pulse), false, Color(1.0, 0.5, 0.2, 0.22 + 0.03 * level))
+	ci.draw_texture_rect(base, Rect2(o, Vector2(base.get_width(), base.get_height()) * k), false)
+	# shards set in the stones
+	for i in mini(level, HEARTH_SOCKETS.size()):
+		var gc := Color(D.GEMS[i]["c"])
+		var sp: Vector2 = o + HEARTH_SOCKETS[i] * k
+		var gp := 1.0 + sin(t * 3.0 + i) * 0.15
+		ci.draw_texture_rect(gl, Rect2(sp + Vector2(1.5, 1.5) * k - Vector2(11, 11) * k * gp, Vector2(22, 22) * k * gp), false, Color(gc, 0.6))
+		ci.draw_rect(Rect2(sp, Vector2(3, 3) * k), gc)
+		ci.draw_rect(Rect2(sp + Vector2(0, 2) * k, Vector2(3, 1) * k), gc.darkened(0.3))
+		ci.draw_rect(Rect2(sp, Vector2(k, k)), gc.lightened(0.7))
+	# the fire
+	var f := tex("res://art/obj/hearth_fire_%d.png" % (int(t * 9.0) % 6))
+	if f:
+		ci.draw_texture_rect(gl, Rect2(fire_c - Vector2(34, 36) * k * pulse, Vector2(68, 72) * k * pulse), false, Color(1.0, 0.75, 0.35, heat * 0.5))
+		ci.draw_texture_rect(f, Rect2(o + Vector2(13, -28) * k, Vector2(f.get_width(), f.get_height()) * k), false)
+	var fr := tex("res://art/obj/hearth_front.png")
+	if fr:
+		ci.draw_texture_rect(fr, Rect2(o, Vector2(fr.get_width(), fr.get_height()) * k), false)
+	# sparks drifting up out of the fire
+	for i in 18:
+		var ph := fmod(t * (0.3 + 0.04 * (i % 5)) + i * 0.137, 1.0)
+		var sx := 44.0 + sin(i * 2.4) * 17.0 * (1.0 - ph * 0.5) + sin(t * 1.3 + i) * 4.0 * ph
+		var sy := 30.0 - ph * 80.0
+		var a := (1.0 - ph) * (0.6 + 0.4 * sin(t * 9.0 + i))
+		ci.draw_rect(Rect2(o + Vector2(sx, sy).round() * k, Vector2(k, k)), Color(1.0, 0.75 - ph * 0.4, 0.3, a))
+	# the sun-ember, hovering over the flames once the first shard is home
+	if level > 0:
+		var e := tex("res://art/obj/hearth_ember.png")
+		if e:
+			var bob := roundf(sin(t * 1.6) * 2.0)
+			var ep := o + Vector2(37, -48 + bob) * k
+			var ec := ep + Vector2(7.5, 9) * k
+			var eg := 0.35 + 0.08 * level
+			ci.draw_texture_rect(gl, Rect2(ec - Vector2(18, 18) * k * pulse, Vector2(36, 36) * k * pulse), false, Color(1.0, 0.85, 0.5, eg))
+			ci.draw_texture_rect(e, Rect2(ep, Vector2(e.get_width(), e.get_height()) * k), false)

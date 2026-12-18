@@ -75,6 +75,15 @@ func _ready() -> void:
 	play._update_chunks(true)
 	await frames(6)
 	await snap("hearth")
+	var bk = Game.s["bosses"].duplicate()
+	for i in 4:
+		Game.s["bosses"][str(i)] = 1
+	play.pp = Vector2(3.6, 3.4) * D.TS
+	await frames(30)
+	await snap("hearth_lit")
+	Game.s["bosses"] = bk
+	play.pp = Vector2(0.5, 2.6) * D.TS
+	await frames(10)
 	# give some kit so the HUD has things in it
 	for id in ["copper_pick" if Game.D.ITEMS.has("copper_pick") else "pick_1", "sword_1", "ranged_1", "helm_1", "lantern_1"]:
 		if Game.D.ITEMS.has(id):

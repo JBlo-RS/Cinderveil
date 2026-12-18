@@ -49,7 +49,7 @@ func fresh(seed: int) -> Dictionary:
 	for k in D.SKILLS:
 		sk[k["id"]] = {"lv": 0, "xp": 0.0, "t": [0, 0, 0, 0, 0, 0, 0, 0]}
 	return {
-		"v": 1, "seed": seed, "time": 0.0, "pos": [0.0, 2.0 * D.TS], "hp": 100.0, "inv": inv,
+		"v": 1, "seed": seed, "time": 0.0, "pos": [0.5 * D.TS, 2.6 * D.TS], "hp": 100.0, "inv": inv,
 		"eq": {"pick": {"id": "pick_0", "n": 1, "lv": 0}}, "sel": 0, "bosses": {}, "echo": {}, "sk": sk, "relics": [],
 		"quests": [], "qdone": 0, "buff": {}, "story": {}, "pending": ["intro"], "st": {}, "rings": [0],
 		"settings": {"sfx": true, "music": true, "vib": true, "shake": true}, "world": {},
@@ -117,6 +117,14 @@ func load_game() -> bool:
 		inv[i] = _norm(inv[i])
 	for k in s["eq"].keys():
 		s["eq"][k] = _norm(s["eq"][k])
+	# older saves could hold a sword and a bow at once: keep the sword, bag the other
+	if s["eq"].get("sword") != null and s["eq"].get("ranged") != null:
+		var o: Dictionary = s["eq"]["ranged"]
+		for i in INV:
+			if inv[i] == null:
+				inv[i] = o
+				s["eq"]["ranged"] = null
+				break
 	for k in D.SKILLS:
 		if not s["sk"].has(k["id"]):
 			s["sk"][k["id"]] = {"lv": 0, "xp": 0.0}
@@ -306,8 +314,34 @@ func equip(i: int) -> void:
 	var old = s["eq"].get(slot)
 	s["eq"][slot] = it
 	s["inv"][i] = old
+	# one weapon at a time: a sword, a bow or a staff
+	var other: String = {"sword": "ranged", "ranged": "sword"}.get(slot, "")
+	if other != "" and s["eq"].get(other) != null:
+		var o = s["eq"][other]
+		s["eq"][other] = null
+		if s["inv"][i] == null:
+			s["inv"][i] = o
+		elif add_to(s["inv"], o["id"], 1, int(o["lv"])) > 0:
+			overflow.emit(o["id"], 1, int(o["lv"]))
 	Sfx.play("equip")
 	changed.emit()
+
+
+## Which weapon slot is in use ("sword" or "ranged"), or "" for none.
+func weapon_slot() -> String:
+	if s["eq"].get("sword") != null:
+		return "sword"
+	if s["eq"].get("ranged") != null:
+		return "ranged"
+	return ""
+
+
+## "melee", "ranged" or "magic": how the equipped weapon fights.
+func weapon_style() -> String:
+	var it = s["eq"].get("ranged")
+	if s["eq"].get("sword") == null and it != null:
+		return "magic" if item(it["id"]).get("magic", false) else "ranged"
+	return "melee"
 
 
 func unequip(slot: String) -> void:

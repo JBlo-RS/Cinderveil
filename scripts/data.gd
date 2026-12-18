@@ -152,46 +152,50 @@ const POTIONS := [
 
 # ---------------- creatures ----------------
 # ai: chase, swarm, dash, shoot, turret, tank, blink, trail
+# weak: the fighting style that hurts it most (x1.5); res: the style it shrugs off (x0.5)
+const WEAK_MULT := 1.5
+const RES_MULT := 0.5
+const STYLE_NAMES := {"melee": "Melee", "ranged": "Ranged", "magic": "Magic"}
 const ENEMIES := {
-	"grub": {"n": "Gloomgrub", "ai": "chase", "hp": 32.0, "dmg": 8.0, "spd": 1.7, "r": 0.42, "c": "c8a070", "xp": 3},
-	"mite": {"n": "Ash Mite", "ai": "swarm", "hp": 12.0, "dmg": 5.0, "spd": 3.6, "r": 0.28, "c": "a08070", "xp": 1},
-	"husk": {"n": "Hollow Husk", "ai": "dash", "hp": 48.0, "dmg": 12.0, "spd": 1.5, "r": 0.48, "c": "8a6a58", "xp": 5},
-	"crawler": {"n": "Moss Crawler", "ai": "chase", "hp": 38.0, "dmg": 9.0, "spd": 2.1, "r": 0.44, "c": "6aa050", "xp": 4},
-	"spitter": {"n": "Spore Spitter", "ai": "shoot", "hp": 28.0, "dmg": 8.0, "spd": 1.4, "r": 0.4, "c": "b8e070", "xp": 4, "shot": "a8e060"},
-	"shroom": {"n": "Shroom Brute", "ai": "tank", "hp": 110.0, "dmg": 16.0, "spd": 1.1, "r": 0.62, "c": "c08860", "xp": 9},
-	"imp": {"n": "Cinder Imp", "ai": "dash", "hp": 34.0, "dmg": 11.0, "spd": 2.6, "r": 0.36, "c": "ff6a30", "xp": 5},
-	"slug": {"n": "Magma Slug", "ai": "trail", "hp": 70.0, "dmg": 12.0, "spd": 1.0, "r": 0.5, "c": "ff8a40", "xp": 7},
-	"wraith": {"n": "Ash Wraith", "ai": "shoot", "hp": 40.0, "dmg": 10.0, "spd": 1.8, "r": 0.42, "c": "c0a0a0", "xp": 6, "shot": "ff9a50"},
-	"crab": {"n": "Shard Crab", "ai": "tank", "hp": 120.0, "dmg": 14.0, "spd": 1.3, "r": 0.55, "c": "8ad8e8", "xp": 9},
-	"wisp": {"n": "Prism Wisp", "ai": "shoot", "hp": 30.0, "dmg": 9.0, "spd": 2.2, "r": 0.34, "c": "c8f4ff", "xp": 6, "shot": "8af0ff"},
-	"eel": {"n": "Glass Eel", "ai": "dash", "hp": 50.0, "dmg": 13.0, "spd": 2.4, "r": 0.4, "c": "5ab8d8", "xp": 6},
-	"sentry": {"n": "Brass Sentry", "ai": "turret", "hp": 90.0, "dmg": 10.0, "spd": 0.0, "r": 0.5, "c": "e0b040", "xp": 8, "shot": "ffd060"},
-	"cultist": {"n": "Veil Cultist", "ai": "blink", "hp": 55.0, "dmg": 11.0, "spd": 1.8, "r": 0.42, "c": "8a6ab0", "xp": 8, "shot": "b080ff"},
-	"hound": {"n": "Bone Hound", "ai": "swarm", "hp": 30.0, "dmg": 9.0, "spd": 3.4, "r": 0.4, "c": "e0d8c0", "xp": 4},
-	"wight": {"n": "Frost Wight", "ai": "shoot", "hp": 48.0, "dmg": 11.0, "spd": 1.9, "r": 0.42, "c": "c8e8ff", "xp": 8, "shot": "a0e0ff"},
-	"beetle": {"n": "Rime Beetle", "ai": "tank", "hp": 140.0, "dmg": 15.0, "spd": 1.3, "r": 0.58, "c": "7fb0d0", "xp": 10},
-	"hoarbeast": {"n": "Hoarbeast", "ai": "dash", "hp": 95.0, "dmg": 18.0, "spd": 2.2, "r": 0.62, "c": "e8eef4", "xp": 12},
-	"stalker": {"n": "Veil Stalker", "ai": "blink", "hp": 60.0, "dmg": 14.0, "spd": 2.6, "r": 0.44, "c": "6a3ab0", "xp": 10, "shot": "a060ff"},
-	"eye": {"n": "Gazer", "ai": "turret", "hp": 70.0, "dmg": 11.0, "spd": 0.6, "r": 0.48, "c": "ff4a8a", "xp": 10, "shot": "ff6aa0"},
-	"shade": {"n": "Shade", "ai": "swarm", "hp": 26.0, "dmg": 9.0, "spd": 3.8, "r": 0.34, "c": "3a2a5a", "xp": 4},
-	"voidling": {"n": "Voidling", "ai": "swarm", "hp": 40.0, "dmg": 11.0, "spd": 3.4, "r": 0.36, "c": "7a5aff", "xp": 6},
+	"grub": {"weak": "melee", "res": "", "n": "Gloomgrub", "ai": "chase", "hp": 32.0, "dmg": 8.0, "spd": 1.7, "r": 0.42, "c": "c8a070", "xp": 3},
+	"mite": {"weak": "melee", "res": "magic", "n": "Ash Mite", "ai": "swarm", "hp": 12.0, "dmg": 5.0, "spd": 3.6, "r": 0.28, "c": "a08070", "xp": 1},
+	"husk": {"weak": "ranged", "res": "melee", "n": "Hollow Husk", "ai": "dash", "hp": 48.0, "dmg": 12.0, "spd": 1.5, "r": 0.48, "c": "8a6a58", "xp": 5},
+	"crawler": {"weak": "magic", "res": "ranged", "n": "Moss Crawler", "ai": "chase", "hp": 38.0, "dmg": 9.0, "spd": 2.1, "r": 0.44, "c": "6aa050", "xp": 4},
+	"spitter": {"weak": "melee", "res": "ranged", "n": "Spore Spitter", "ai": "shoot", "hp": 28.0, "dmg": 8.0, "spd": 1.4, "r": 0.4, "c": "b8e070", "xp": 4, "shot": "a8e060"},
+	"shroom": {"weak": "magic", "res": "ranged", "n": "Shroom Brute", "ai": "tank", "hp": 110.0, "dmg": 16.0, "spd": 1.1, "r": 0.62, "c": "c08860", "xp": 9},
+	"imp": {"weak": "ranged", "res": "magic", "n": "Cinder Imp", "ai": "dash", "hp": 34.0, "dmg": 11.0, "spd": 2.6, "r": 0.36, "c": "ff6a30", "xp": 5},
+	"slug": {"weak": "ranged", "res": "melee", "n": "Magma Slug", "ai": "trail", "hp": 70.0, "dmg": 12.0, "spd": 1.0, "r": 0.5, "c": "ff8a40", "xp": 7},
+	"wraith": {"weak": "magic", "res": "ranged", "n": "Ash Wraith", "ai": "shoot", "hp": 40.0, "dmg": 10.0, "spd": 1.8, "r": 0.42, "c": "c0a0a0", "xp": 6, "shot": "ff9a50"},
+	"crab": {"weak": "melee", "res": "ranged", "n": "Shard Crab", "ai": "tank", "hp": 120.0, "dmg": 14.0, "spd": 1.3, "r": 0.55, "c": "8ad8e8", "xp": 9},
+	"wisp": {"weak": "ranged", "res": "magic", "n": "Prism Wisp", "ai": "shoot", "hp": 30.0, "dmg": 9.0, "spd": 2.2, "r": 0.34, "c": "c8f4ff", "xp": 6, "shot": "8af0ff"},
+	"eel": {"weak": "magic", "res": "melee", "n": "Glass Eel", "ai": "dash", "hp": 50.0, "dmg": 13.0, "spd": 2.4, "r": 0.4, "c": "5ab8d8", "xp": 6},
+	"sentry": {"weak": "magic", "res": "ranged", "n": "Brass Sentry", "ai": "turret", "hp": 90.0, "dmg": 10.0, "spd": 0.0, "r": 0.5, "c": "e0b040", "xp": 8, "shot": "ffd060"},
+	"cultist": {"weak": "melee", "res": "magic", "n": "Veil Cultist", "ai": "blink", "hp": 55.0, "dmg": 11.0, "spd": 1.8, "r": 0.42, "c": "8a6ab0", "xp": 8, "shot": "b080ff"},
+	"hound": {"weak": "melee", "res": "magic", "n": "Bone Hound", "ai": "swarm", "hp": 30.0, "dmg": 9.0, "spd": 3.4, "r": 0.4, "c": "e0d8c0", "xp": 4},
+	"wight": {"weak": "magic", "res": "melee", "n": "Frost Wight", "ai": "shoot", "hp": 48.0, "dmg": 11.0, "spd": 1.9, "r": 0.42, "c": "c8e8ff", "xp": 8, "shot": "a0e0ff"},
+	"beetle": {"weak": "magic", "res": "ranged", "n": "Rime Beetle", "ai": "tank", "hp": 140.0, "dmg": 15.0, "spd": 1.3, "r": 0.58, "c": "7fb0d0", "xp": 10},
+	"hoarbeast": {"weak": "ranged", "res": "melee", "n": "Hoarbeast", "ai": "dash", "hp": 95.0, "dmg": 18.0, "spd": 2.2, "r": 0.62, "c": "e8eef4", "xp": 12},
+	"stalker": {"weak": "melee", "res": "magic", "n": "Veil Stalker", "ai": "blink", "hp": 60.0, "dmg": 14.0, "spd": 2.6, "r": 0.44, "c": "6a3ab0", "xp": 10, "shot": "a060ff"},
+	"eye": {"weak": "ranged", "res": "magic", "n": "Gazer", "ai": "turret", "hp": 70.0, "dmg": 11.0, "spd": 0.6, "r": 0.48, "c": "ff4a8a", "xp": 10, "shot": "ff6aa0"},
+	"shade": {"weak": "magic", "res": "melee", "n": "Shade", "ai": "swarm", "hp": 26.0, "dmg": 9.0, "spd": 3.8, "r": 0.34, "c": "3a2a5a", "xp": 4},
+	"voidling": {"weak": "melee", "res": "magic", "n": "Voidling", "ai": "swarm", "hp": 40.0, "dmg": 11.0, "spd": 3.4, "r": 0.36, "c": "7a5aff", "xp": 6},
 }
 
 # Boss attack patterns are run in order, looping. phase 2 below half health adds extra.
 const BOSSES := {
-	"rootmaw": {"n": "The Rootmaw", "t": "Gnarled mouth of the old roots", "hp": 900.0, "dmg": 14.0, "spd": 1.6, "r": 1.3, "c": "8a5a3a",
+	"rootmaw": {"weak": "magic", "res": "ranged", "n": "The Rootmaw", "t": "Gnarled mouth of the old roots", "hp": 900.0, "dmg": 14.0, "spd": 1.6, "r": 1.3, "c": "8a5a3a",
 		"pat": ["burrow", "ring:10", "summon:grub:3", "slam"], "p2": ["burrow", "ring:16"], "unique": "rootbreaker"},
-	"bloomwarden": {"n": "The Bloomwarden", "t": "Gardener of the drowned light", "hp": 1100.0, "dmg": 15.0, "spd": 1.4, "r": 1.35, "c": "8ac060",
+	"bloomwarden": {"weak": "melee", "res": "magic", "n": "The Bloomwarden", "t": "Gardener of the drowned light", "hp": 1100.0, "dmg": 15.0, "spd": 1.4, "r": 1.35, "c": "8ac060",
 		"pat": ["ring:12", "summon:crawler:3", "fan:5", "rain:4"], "p2": ["spiral", "summon:spitter:2"], "unique": "bloombow"},
-	"kilnking": {"n": "The Kiln King", "t": "Crowned in slag and spite", "hp": 1300.0, "dmg": 17.0, "spd": 1.8, "r": 1.4, "c": "ff6a30",
+	"kilnking": {"weak": "ranged", "res": "melee", "n": "The Kiln King", "t": "Crowned in slag and spite", "hp": 1300.0, "dmg": 17.0, "spd": 1.8, "r": 1.4, "c": "ff6a30",
 		"pat": ["charge", "fan:7", "rain:5", "charge"], "p2": ["ring:18", "charge"], "unique": "kilncrown", "trail": true},
-	"shoalmirror": {"n": "Shoalmirror", "t": "The lake that learned to bite", "hp": 1500.0, "dmg": 17.0, "spd": 2.0, "r": 1.35, "c": "8ae0ff",
+	"shoalmirror": {"weak": "melee", "res": "magic", "n": "Shoalmirror", "t": "The lake that learned to bite", "hp": 1500.0, "dmg": 17.0, "spd": 2.0, "r": 1.35, "c": "8ae0ff",
 		"pat": ["spiral", "charge", "ring:16", "rain:6"], "p2": ["blink", "fan:9", "spiral"], "unique": "mirroredge"},
-	"brasswarden": {"n": "The Brass Warden", "t": "Last guard of a sunken throne", "hp": 1800.0, "dmg": 18.0, "spd": 1.2, "r": 1.45, "c": "e0b040",
+	"brasswarden": {"weak": "magic", "res": "ranged", "n": "The Brass Warden", "t": "Last guard of a sunken throne", "hp": 1800.0, "dmg": 18.0, "spd": 1.2, "r": 1.45, "c": "e0b040",
 		"pat": ["beam", "summon:sentry:2", "fan:9", "ring:20"], "p2": ["beam", "rain:8"], "unique": "aegis"},
-	"hoarfang": {"n": "Old Hoarfang", "t": "Winter with teeth", "hp": 2100.0, "dmg": 20.0, "spd": 2.2, "r": 1.5, "c": "e8f4ff",
+	"hoarfang": {"weak": "ranged", "res": "melee", "n": "Old Hoarfang", "t": "Winter with teeth", "hp": 2100.0, "dmg": 20.0, "spd": 2.2, "r": 1.5, "c": "e8f4ff",
 		"pat": ["charge", "rain:8", "fan:11", "charge"], "p2": ["spiral", "charge", "rain:10"], "unique": "hoarfang_fang"},
-	"veilmother": {"n": "The Veilmother", "t": "She who swallowed the sun", "hp": 2800.0, "dmg": 22.0, "spd": 1.6, "r": 1.6, "c": "8a4aff",
+	"veilmother": {"weak": "ranged", "res": "magic", "n": "The Veilmother", "t": "She who swallowed the sun", "hp": 2800.0, "dmg": 22.0, "spd": 1.6, "r": 1.6, "c": "8a4aff",
 		"pat": ["blink", "spiral", "beam", "rain:10", "summon:shade:4", "ring:24"], "p2": ["blink", "spiral", "beam", "ring:30"], "unique": "veilpiercer"},
 }
 
@@ -212,6 +216,9 @@ const STORY := {
 const TIPS := [
 	"Hold the action button to keep swinging. It attacks enemies in reach, otherwise it mines the wall you face.",
 	"Torches stop creatures from appearing nearby. Light up your base.",
+	"Every creature is weak to one fighting style and resists another. Green numbers mean you found its weakness.",
+	"You can carry one weapon at a time: a sword, a bow or a staff. Swap at the bag to suit the fight.",
+	"Bosses stomp anyone who stands next to them too long. Hit, then step back.",
 	"Glowcaps can be eaten or planted in a planter to grow more.",
 	"The compass points at this ring's boss altar.",
 	"Upgrade gear at the anvil. Every level adds 12% to its stats, forever.",
@@ -406,9 +413,9 @@ static func gear_stats(slot: String, t: int) -> Dictionary:
 		"sword":
 			return {"melee": 10.0 * p}
 		"ranged":
-			return {"ranged": 7.5 * p}
+			return {"ranged": 8.0 * p}
 		"staff":
-			return {"magic": 9.0 * p, "maxmana": 10.0 * t}
+			return {"magic": 8.0 * p, "maxmana": 10.0 * t}
 		"helm":
 			return {"armor": 3.0 * a, "maxhp": 10.0 * a}
 		"chest":
@@ -504,7 +511,7 @@ static func _build_items() -> void:
 				d["d"] = "Mines walls up to tier %d." % t
 			_item("%s_%d" % [slot, t], d)
 		_item("staff_%d" % t, {"n": STAFF_NAMES[t - 1], "k": "ranged", "magic": true, "tier": t, "c": M["c"], "stack": 1, "stats": gear_stats("staff", t),
-			"d": "Casts spells that cost mana." + (" Bolts burst on impact." if t >= 3 else "") + (" Casts three bolts." if t >= 5 else "") + (" Bolts seek their target." if t >= 7 else "")})
+			"d": "Casts spells that cost mana." + (" Bolts burst on impact." if t >= 3 else "") + (" Casts three bolts (the side bolts hit for half)." if t >= 5 else "") + (" Bolts seek their target." if t >= 7 else "")})
 	_item("pick_0", {"n": "Worn Pick", "k": "pick", "tier": 0, "c": "8a7a6a", "stack": 1, "stats": gear_stats("pick", 0), "d": "Mines the soft walls of Cinder Hollow."})
 	_item("sword_0", {"n": "Root Club", "k": "sword", "tier": 0, "c": "a0704a", "stack": 1, "stats": gear_stats("sword", 0)})
 	var lan := [["lantern_1", "Glow Lantern", 1, 2.0, "6fe0ff"], ["lantern_2", "Ember Lantern", 3, 3.5, "ff8a40"],
@@ -593,6 +600,8 @@ static func _build_tiles() -> void:
 	# second ores were added later: registered last so saved worlds keep their block numbers
 	for r in BIOMES.size():
 		_block("o2_%d" % r, _ore_block(BIOMES[r]["ore2"], r))
+	# the great hearth's dais fills the cells round the hearth itself
+	_block("hearth_part", {"kind": "hearth", "hp": 0.0, "tier": 99, "map": "ffb04a"})
 	for g in [["lava", "ff5a1a", true], ["water", "2a6a9a", false], ["ice", "a8d8f0", false], ["hearthstone", "6a5040", false],
 			["arena", "4a2a30", false], ["floor_planks", "7a5a3a", false], ["floor_flag", "6a6660", false]]:
 		_ground(g[0], {"map": g[1], "hurt": g[2]})

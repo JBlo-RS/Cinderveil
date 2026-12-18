@@ -109,6 +109,32 @@ func _ready() -> void:
 	var i := _find("sword_1")
 	Game.equip(i)
 	check(Game.s["eq"]["sword"]["id"] == "sword_1", "equip sword")
+	# the great hearth stands on a 5x2 dais you can't walk through
+	check(Game.world.solid(-2, 1) and Game.world.solid(2, 0) and not Game.world.solid(0, 2), "hearth dais is solid, the spawn row is clear")
+	check(D.BLOCKS[Game.world.block(1, 1)]["kind"] == "hearth", "the dais counts as the hearth")
+	# one weapon at a time
+	Game.add_item("staff_1", 1)
+	Game.equip(_find("staff_1"))
+	check(Game.s["eq"].get("sword") == null and Game.s["eq"]["ranged"]["id"] == "staff_1", "a staff replaces the sword")
+	check(_find("sword_1") >= 0, "the sword goes back to the bag")
+	check(Game.weapon_style() == "magic", "staff fights with magic")
+	Game.equip(_find("sword_1"))
+	check(Game.s["eq"].get("ranged") == null and Game.weapon_style() == "melee", "the sword replaces the staff")
+	for eid in D.ENEMIES:
+		check(D.ENEMIES[eid].has("weak") and D.ENEMIES[eid]["weak"] != D.ENEMIES[eid]["res"], "weakness set for " + eid)
+	for bid in D.BOSSES:
+		check(D.BOSSES[bid]["res"] != "" and D.BOSSES[bid]["weak"] != D.BOSSES[bid]["res"], "boss weakness set for " + bid)
+	var tm = play.make_mob("crawler", play.pp + Vector2(200, 0), 0.0)
+	play.mobs.append(tm)
+	var st0 := Game.stats()
+	var h0: float = tm.hp
+	play._hit_mob(tm, 10.0, {"crit": 0.0, "critd": 0.0, "maxhp": st0["maxhp"], "poison": 0.0, "burn": 0.0, "freeze": 0.0, "chain": 0.0}, Vector2.ZERO, "magic")
+	var dm: float = h0 - tm.hp
+	h0 = tm.hp
+	play._hit_mob(tm, 10.0, {"crit": 0.0, "critd": 0.0, "maxhp": st0["maxhp"], "poison": 0.0, "burn": 0.0, "freeze": 0.0, "chain": 0.0}, Vector2.ZERO, "ranged")
+	var dr: float = h0 - tm.hp
+	check(dm > 13.0 and dr < 6.0, "weakness x1.5 and resist x0.5 (%.1f / %.1f)" % [dm, dr])
+	play.mobs.erase(tm)
 	check(Game.craft(_recipe("pick_1")) == 0, "copper pick locked before first boss")
 	# upgrades
 	Game.add_item("bronze_bar", 50)

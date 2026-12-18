@@ -25,6 +25,7 @@ var n_liq := FastNoiseLite.new()
 
 var AIR := 0
 var B_HEARTH := 0
+var B_HPART := 0
 var G_HEARTH := 0
 var G_ARENA := 0
 var ring_wall: Array = []
@@ -64,6 +65,7 @@ func setup(s: int) -> void:
 	n_liq.fractal_octaves = 2
 	AIR = D.bid("air")
 	B_HEARTH = D.bid("hearth")
+	B_HPART = D.bid("hearth_part")
 	G_HEARTH = D.gid("hearthstone")
 	G_ARENA = D.gid("arena")
 	B_ROOTS = D.bid("roots")
@@ -137,6 +139,11 @@ func arena_near(x: int, y: int, reach: float) -> Dictionary:
 	return {}
 
 
+## The 5x2 cells the great hearth stands on, apart from the hearth cell itself.
+static func is_hearth_cell(x: int, y: int) -> bool:
+	return absi(x) <= 2 and (y == 0 or y == 1) and not (x == 0 and y == 0)
+
+
 func gen_cell(x: int, y: int) -> Vector2i:
 	var fx := float(x)
 	var fy := float(y)
@@ -144,6 +151,8 @@ func gen_cell(x: int, y: int) -> Vector2i:
 	if d < 7.5:
 		if x == 0 and y == 0:
 			return Vector2i(G_HEARTH, B_HEARTH)
+		if is_hearth_cell(x, y):
+			return Vector2i(G_HEARTH, B_HPART)
 		var hb := AIR
 		var hh := h01(x, y, seed + 5)
 		if d > 4.0 and hh < 0.12:
@@ -223,6 +232,11 @@ func chunk(cc: Vector2i) -> Dictionary:
 			var v: Vector2i = m[k]
 			gs[k] = v.x
 			bs[k] = v.y
+			# older saves may have edited the ground the great hearth now stands on
+			var hx: int = ox + k % CH
+			var hy: int = oy + k / CH
+			if bs[k] == AIR and is_hearth_cell(hx, hy):
+				bs[k] = B_HPART
 	var c := {"g": gs, "b": bs}
 	chunks[cc] = c
 	return c

@@ -126,15 +126,12 @@ func _draw_title() -> void:
 	var sz := title.size
 	title.draw_rect(Rect2(Vector2.ZERO, sz), Color("080608"))
 	var g := ART.glow()
-	var c := Vector2(sz.x * 0.5, sz.y * 0.47)
+	var c := Vector2(sz.x * 0.5, sz.y * 0.5)
 	var pulse := 1.0 + sin(t * 1.7) * 0.04 + sin(t * 5.3) * 0.015
 	title.draw_texture_rect(g, Rect2(c - Vector2(520, 520) * pulse, Vector2(1040, 1040) * pulse), false, Color(1.0, 0.45, 0.15, 0.35))
 	title.draw_texture_rect(g, Rect2(c - Vector2(220, 220) * pulse, Vector2(440, 440) * pulse), false, Color(1.0, 0.7, 0.35, 0.45))
-	var ht := ART.tex("res://art/obj/hearth.png")
-	if ht:
-		var k := 6.0
-		var s := Vector2(ht.get_width(), ht.get_height()) * k
-		title.draw_texture_rect(ht, Rect2((c - Vector2(s.x * 0.5, s.y * 0.48)).round(), s), false)
+	var k := 2.0 if sz.y < 900.0 else 3.0
+	ART.draw_hearth(title, Vector2(sz.x * 0.5, sz.y * 0.655), k, t, 7, true)
 	for e in embers:
 		var y: float = fmod(e[1] - t * e[2] + 1.0, 1.0)
 		var x: float = e[0] + sin(t * 0.7 + e[4] * 9.0) * 0.02

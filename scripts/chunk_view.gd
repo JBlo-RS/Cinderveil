@@ -140,6 +140,8 @@ func _draw_wall(B: Dictionary, x: int, y: int, p: Vector2, ts: float) -> void:
 
 func _draw_object(B: Dictionary, x: int, y: int, p: Vector2, ts: float) -> void:
 	var k: String = B["kind"]
+	if k == "hearth":
+		return # the great hearth is drawn with the creatures, so you can walk behind it
 	var tex: Texture2D = ART.obj(B["id"], x, y)
 	var P := D.PIX
 	var c := p + Vector2(ts * 0.5, ts * 0.5)

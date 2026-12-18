@@ -10,6 +10,7 @@ Gear uses one shape per kind; tiers only change the metal colour.
 import colorsys
 import math
 import os
+import random
 import re
 import sys
 
@@ -1646,70 +1647,225 @@ def o_pot():
     return c
 
 
+# ---- the great hearth: a tiered stone dais ringed by seven shard stones, a bronze
+# brazier on a pillar, and a big fire drawn as separate animated frames on top.
+# scripts/art.gd draw_hearth() puts the parts together and lights the shard sockets.
+HW, HH = 88, 100
+HCX = 44.0
+# tiers (centre y of the top surface, rx, ry, face height)
+H_T1 = (84.0, 42.0, 11.5, 5)
+H_T2 = (74.0, 29.0, 8.0, 4)
+H_T3 = (66.0, 17.0, 5.0, 3)
+H_SOCKETS = []
+for i in range(7):
+    a = math.radians(90 + i * 360 / 7)
+    H_SOCKETS.append((HCX + math.cos(a) * 36.5, H_T1[0] + math.sin(a) * 9.6))
+
+def h_ellipse(cx, cy, rx, ry):
+    for y in range(HH):
+        for x in range(HW):
+            if ((x + 0.5 - cx) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0:
+                yield x, y
+
+def h_tier(c, cy, rx, ry, fh, mat):
+    for x, y in h_ellipse(HCX, cy + fh, rx, ry):
+        c.put(x, y, mat, 3)
+    for x, y in h_ellipse(HCX, cy, rx, ry):
+        dy = (y + 0.5 - cy) / ry
+        c.put(x, y, mat, 1 if dy < -0.6 else 2)
+    # flagstone joints: a ring and radial lines
+    for x, y in h_ellipse(HCX, cy, rx, ry):
+        dx = (x + 0.5 - HCX) / rx
+        dy = (y + 0.5 - cy) / ry
+        r = math.hypot(dx, dy)
+        ang = math.degrees(math.atan2(dy, dx)) % 360
+        if abs(r - 0.6) < 0.06 or (r > 0.6 and abs((ang % 30) - 15) > 13.6):
+            c.put(x, y, mat, 3)
+    # the face: blocks with vertical joints
+    for k in range(-8, 9):
+        x = int(HCX + k * rx / 8.5)
+        for y in range(HH):
+            p = c.get(x, y)
+            if p and p[0] == mat and p[1] == 3:
+                inside_top = ((x + 0.5 - HCX) / rx) ** 2 + ((y + 0.5 - cy) / ry) ** 2 <= 1.0
+                if not inside_top and k % 2 == 0:
+                    c.put(x, y, mat, 4)
+
+H_STH = 18
+def h_stone(c, sx, sy):
+    """A standing stone with a socket for one ember shard on top."""
+    x0 = int(round(sx)) - 2
+    yb = int(round(sy))
+    top = yb - H_STH
+    c.rect(x0, top, x0 + 4, yb, "pil", 2)
+    c.rect(x0, top, x0, yb, "pil", 1)
+    c.rect(x0 + 4, top, x0 + 4, yb, "pil", 3)
+    c.rect(x0 - 1, yb - 1, x0 + 5, yb, "pil", 3)
+    c.rect(x0 - 1, top - 1, x0 + 5, top, "pil", 1)
+    c.put(x0 + 5, top, "pil", 3)
+    # carved runes
+    for (rx, ry) in ((2, 6), (1, 8), (3, 8), (2, 10), (2, 13)):
+        c.put(x0 + rx, top + ry, "pil", 4)
+    # the socket where a shard sits
+    c.rect(x0, top - 4, x0 + 4, top - 2, "pil", 2)
+    c.put(x0, top - 4, "pil", 1)
+    c.put(x0 + 4, top - 2, "pil", 3)
+    c.rect(x0 + 1, top - 4, x0 + 3, top - 2, "sock", 2)
+
+H_FRONT = set()
 def o_hearth():
-    """A big stone fireplace: chimney, mantel, an arched firebox with logs burning."""
-    c = Cv(40, 40)
-    # chimney
-    c.rect(14, 1, 25, 12, "stone", None)
-    c.rect(13, 1, 26, 2, "stone", 1)
-    # mantel shelf
-    c.rect(4, 12, 35, 14, "w", None)
-    c.rect(4, 12, 35, 12, "w", 1)
-    # stone surround
-    c.rect(5, 15, 34, 34, "stone", None)
-    # the arched opening
-    for y in range(18, 34):
-        for x in range(10, 30):
-            dx = (x + 0.5 - 20.0) / 10.0
-            top = 18 + 4.0 * dx * dx * 4.0 / 4.0
-            if y >= 18 + 5.0 * dx * dx:
-                c.put(x, y, "k", 3)
-    # keystone and arch stones
-    for x in range(9, 31):
-        dx = (x + 0.5 - 20.0) / 10.0
-        y = int(17 + 5.0 * dx * dx)
-        if 15 <= y < 34:
-            c.put(x, y, "stone", 0 if x < 20 else 1)
-    c.rect(19, 15, 20, 17, "stone", 0)
-    # brick joints
-    for (x, y) in [(8, 17), (8, 22), (7, 27), (8, 32), (31, 18), (32, 23), (31, 28), (32, 32), (17, 5), (22, 8), (18, 11), (23, 3)]:
-        c.put(x, y, "stone", 3)
-        c.put(x + 1, y, "stone", 3)
-    for y in (20, 25, 30):
-        for x in list(range(5, 10)) + list(range(30, 35)):
-            c.put(x, y, "stone", 3)
-    for y in (4, 8):
-        for x in range(14, 26):
-            c.put(x, y, "stone", 3)
-    # hearth slab
-    c.rect(2, 34, 37, 37, "dstone", None)
-    c.rect(2, 34, 37, 34, "dstone", 1)
-    # logs
-    c.seg(13.0, 32.5, 27.0, 30.0, 1.6, "w", side_shade=True)
-    c.seg(13.5, 30.0, 26.5, 32.5, 1.6, "w", side_shade=True)
-    # flames
-    flame = [
-        "........3.........",
-        ".......323........",
-        "...3...3213..3....",
-        "...32.32113.323...",
-        "..3213210013211...",
-        "..32100000012113..",
-        ".3210000000001123.",
-        ".3211000000001223.",
-        "..32211001112233..",
-        "...333222222333..."]
-    for j, row in enumerate(flame):
-        for i, ch in enumerate(row):
-            if ch != ".":
-                c.put(11 + i, 20 + j, "fl", int(ch))
+    c = Cv(HW, HH)
+    h_tier(c, *H_T1, "dais")
+    back = [s for s in H_SOCKETS if s[1] < H_T1[0]]
+    front = [s for s in H_SOCKETS if s[1] >= H_T1[0]]
+    for s in sorted(back, key=lambda s: s[1]):
+        h_stone(c, *s)
+    h_tier(c, *H_T2, "dais2")
+    h_tier(c, *H_T3, "dais")
+    # pedestal: a stout column with gold bands, flaring at the foot and the head
+    for y in range(44, 67):
+        for x in range(HW):
+            dx = (x + 0.5 - HCX)
+            half = 7.0 if 50 <= y <= 61 else 9.5
+            if abs(dx) <= half:
+                n = dx / half
+                c.put(x, y, "ped", 1 if n < -0.5 else 3 if n > 0.45 else 2)
+    for y in (49, 50, 62, 63):
+        for x in range(HW):
+            dx = (x + 0.5 - HCX) / 10.0
+            if abs(dx) <= 1.0:
+                c.put(x, y, "gold", (1 if dx < -0.3 else 3 if dx > 0.5 else 2) + (0 if y in (49, 62) else 1))
+    for y in range(52, 60, 3):
+        c.put(int(HCX) - 3, y, "ped", 4)
+        c.put(int(HCX) + 2, y + 1, "ped", 4)
+    # bowl body (lower half ellipse)
+    BY = 36.0
+    for x, y in h_ellipse(HCX, BY, 29.0, 15.0):
+        if y >= BY:
+            dx = (x + 0.5 - HCX) / 29.0
+            sh = 1 if dx < -0.6 else 3 if dx > 0.5 else 2
+            if y > BY + 10:
+                sh = min(4, sh + 1)
+            c.put(x, y, "bowl", sh)
+    # gold band round the belly
+    for x in range(HW):
+        dx = (x + 0.5 - HCX) / 29.0
+        if abs(dx) < 0.97:
+            yy = int(BY + 15 * math.sqrt(max(0.0, 1 - dx * dx)) * 0.42)
+            sh = 1 if dx < -0.3 else 3 if dx > 0.5 else 2
+            c.put(x, yy, "gold", sh)
+            c.put(x, yy + 1, "gold", min(4, sh + 1))
+    # the sun emblem on the front
+    sun = ["....g.g.g....",
+           ".....ggg.....",
+           "..g.GGGGG.g..",
+           "...GGWWWGG...",
+           "ggGGWWWWWGGgg",
+           "...GGWWWGG...",
+           "..g.GGGGG.g..",
+           ".....ggg.....",
+           "....g.g.g...."]
+    c.art(int(HCX) - 6, int(BY) + 4, sun, {"g": ("gold", 2), "G": ("gold", 1), "W": ("gold", 0)})
+    # rim: an ellipse ring
+    for x, y in h_ellipse(HCX, BY - 1, 30.5, 8.0):
+        inner = ((x + 0.5 - HCX) / 26.0) ** 2 + ((y + 0.5 - (BY - 1)) / 5.6) ** 2 <= 1.0
+        if not inner:
+            dy = y + 0.5 - (BY - 1)
+            c.put(x, y, "gold", 1 if dy < -1.5 else 2 if dy < 3 else 3)
+            if dy > -0.5:
+                H_FRONT.add((x, y))
+        else:
+            c.put(x, y, "coal", 3 if y < BY - 2 else 2)
+    # glowing coals
+    random.seed(4)
+    for x, y in h_ellipse(HCX, BY - 0.5, 24.0, 4.8):
+        if random.random() < 0.35:
+            c.put(x, y, "fl", random.choice([2, 3, 3, 4]))
+    for s in sorted(front, key=lambda s: s[1]):
+        h_stone(c, *s)
     c.no_line.add("fl")
     return c
+
+def hearth_front(b):
+    im = Image.new("RGBA", (HW, HH), (0, 0, 0, 0))
+    for (x, y) in H_FRONT:
+        im.putpixel((x, y), b.getpixel((x, y)))
+        for dy in (1,):
+            q = b.getpixel((x, y + dy))
+            if q[3] and (x, y + dy) not in H_FRONT:
+                im.putpixel((x, y + dy), q)
+    return im
+
+def hearth_fire(f, n=6):
+    """Big rolling flame. f = frame index."""
+    FW, FH = 62, 66
+    c = Cv(FW, FH)
+    cx = FW / 2
+    ph = f / n * math.tau
+    for y in range(FH):
+        for x in range(FW):
+            u = (x + 0.5 - cx) / 25.0
+            v = (FH - y - 0.5) / FH  # 0 at the base, 1 at the top
+            wob = 0.12 * math.sin(v * 9.0 - ph * 2 + u * 2) + 0.07 * math.sin(v * 17 + ph * 3)
+            width = (1.0 - v) ** 0.85 * (0.95 + 0.25 * math.sin(v * 5 - ph)) 
+            d = abs(u + wob * v * 2.0) / max(0.01, width)
+            # tongues
+            tongue = 0.0
+            for k, (off, sp) in enumerate([(-0.55, 1.0), (0.5, 1.3), (-0.15, 0.8), (0.25, 1.6)]):
+                tu = u - off - 0.15 * math.sin(v * 6 - ph * sp + k)
+                th = 0.55 + 0.25 * math.sin(ph * sp + k * 1.7)
+                tw = 0.16 * (1 - v / th) if v < th else 0
+                if abs(tu) < tw:
+                    tongue = max(tongue, 1 - abs(tu) / max(tw, 0.01))
+            core = 1 - d
+            heat = max(core, tongue * 0.8)
+            if heat <= 0 or v > 0.98:
+                continue
+            heat += 0.25 * (1 - v)
+            sh = 0 if heat > 1.0 else 1 if heat > 0.75 else 2 if heat > 0.45 else 3 if heat > 0.2 else 4
+            c.put(x, y, "fl", sh)
+    c.no_line.add("fl")
+    return c
+
+def hearth_ember():
+    c = Cv(15, 19)
+    rows = [".......W.......",
+            "......WYW......",
+            ".....WYYYW.....",
+            "....WYYOYYW....",
+            "...WYYOOOYYW...",
+            "..WYYOOROOYYW..",
+            ".WYYOORRROOYYW.",
+            "WYYOORRRRROOYYW",
+            ".WYYOORRROOYYW.",
+            "..WYYOORROOYW..",
+            "...WYYORROYW...",
+            "....WYYROYW....",
+            ".....WYROW.....",
+            "......WYW......",
+            ".......W......."]
+    c.art(0, 2, rows, {"W": ("fl", 0), "Y": ("fl", 1), "O": ("fl", 2), "R": ("fl", 3)})
+    return c
+
+
+HEARTH_PAL = None
+
+
+def hearth_parts():
+    """The hearth's extra layers: the bowl's front lip, six fire frames and the ember."""
+    b = o_hearth().render(HEARTH_PAL)
+    out = {"hearth_front": hearth_front(b), "hearth_ember": hearth_ember().render(HEARTH_PAL)}
+    for f in range(6):
+        out["hearth_fire_%d" % f] = hearth_fire(f).render(HEARTH_PAL, outline=False)
+    return out
 
 
 def objects():
     pal = base_pals()
     pal.update({"soil": P_SOIL, "dstone": ramp("5e5862"), "clay": ramp("b8704a"), "h": ramp("5a5866")})
+    global HEARTH_PAL
+    HEARTH_PAL = dict(pal, dais=ramp("7a6a5e"), dais2=ramp("8a7a6c"), pil=ramp("6a6270"), sock=ramp("2a2230"),
+                      ped=ramp("5e5660"), bowl=ramp("7a4a30"), gold=ramp("d09a3a"), coal=ramp("3a2a28"))
     out = {}
     out["chest"] = (o_chest(), dict(pal, h=ramp("6a6878")))
     out["cache"] = (o_chest(True), dict(pal, w=ramp("8a3a30"), h=ramp("e8b040")))
@@ -1725,7 +1881,7 @@ def objects():
     out["lamp"] = (o_lamp(), dict(pal, g=ramp("ffd080")))
     out["torch"] = (o_torch(), pal)
     out["pot"] = (o_pot(), pal)
-    out["hearth"] = (o_hearth(), pal)
+    out["hearth"] = (o_hearth(), HEARTH_PAL)
     return out
 
 
@@ -1946,6 +2102,7 @@ def main():
         return
     for k, im in imgs.items():
         im.save(os.path.join(ROOT, "art", "items", k + ".png"))
+    objs.update(hearth_parts())
     for k, im in objs.items():
         im.save(os.path.join(ROOT, "art", "obj", k + ".png"))
     print("items:", len(imgs), "objects:", len(objs))

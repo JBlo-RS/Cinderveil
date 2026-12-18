@@ -13,6 +13,8 @@ const CH := 16
 const FLOW_R := 22
 const PR := 0.3 # player radius in tiles
 const HUNGER := 0.11 # food lost per second
+const HEARTH_AT := Vector2(0.5, 1.05) * D.TS # where the middle of the great hearth's dais sits
+const HEARTH_SORT_Y := 1.0 * D.TS
 
 
 class Mob:
@@ -54,6 +56,8 @@ class Mob:
 	var beam_dir := 1.0
 	var kills := 0
 	var wave := 0
+	var close_t := 0.0 # seconds the player has spent hugging this boss
+	var note_t := 0.0 # cooldown for the "Weak" / "Resists" popups
 
 
 class Shot:
@@ -213,8 +217,8 @@ func _ready() -> void:
 	add_child(menu)
 	var p: Array = Game.s["pos"]
 	pp = Vector2(float(p[0]), float(p[1]))
-	if world.solid(floori(pp.x / TS), floori(pp.y / TS)):
-		pp = Vector2(0.5, 2.5) * TS
+	if _box_hits(pp, PR * TS, true):
+		pp = Vector2(0.5, 2.6) * TS
 	hp = clampf(float(Game.s.get("hp", 100.0)), 1.0, Game.stats()["maxhp"])
 	cam.position = pp
 	cam.reset_smoothing()
@@ -527,7 +531,7 @@ func _aim() -> void:
 				if not m.has("crop") and not _sel_plantable():
 					continue
 			var d := (Vector2(c) + Vector2(0.5, 0.5) - pp / TS).length()
-			var reach := 2.6 if k in ["hearth", "altar"] else 1.75
+			var reach := 2.2 if k in ["hearth", "altar"] else 1.75
 			if d < reach and d < best:
 				best = d
 				interact_cell = c
@@ -552,12 +556,13 @@ func _action(st: Dictionary) -> void:
 		if d < td:
 			td = d
 			target = m
+	# one weapon at a time: a sword swings, a bow or staff shoots at any range
+	var style := Game.weapon_style()
+	if target and style != "melee" and td < 9.0 and _los(pp, target.p) and _can_fire():
+		_fire(st, target)
+		return
 	if target and td < 1.25:
 		_melee(st, (target.p - pp).normalized())
-		return
-	# 2. ranged weapon
-	if Game.s["eq"].get("ranged") != null and target and td < 9.0 and _los(pp, target.p) and _can_fire():
-		_fire(st, target)
 		return
 	# 3. mine what we face
 	if aim_ok:
@@ -592,7 +597,7 @@ func _melee(st: Dictionary, dir: Vector2) -> void:
 		shake = maxf(shake, 3.0)
 
 
-const SPELL_COST := 8.0
+const SPELL_COST := 12.0
 
 
 func _can_fire() -> bool:
@@ -609,7 +614,7 @@ func _cast(st: Dictionary, target: Mob) -> void:
 	swing_dir = dir
 	swing_kind = "ranged"
 	swing_t = 0.15
-	swing_cd = 0.5
+	swing_cd = 0.6
 	mana -= SPELL_COST
 	var dmg: float = st["magic"]
 	if mana >= float(st["maxmana"]) * 0.8:
@@ -622,7 +627,7 @@ func _cast(st: Dictionary, target: Mob) -> void:
 			var d2 := dir.rotated(a + c * 0.08)
 			s.p = pp + d2 * TS * 0.4
 			s.v = d2 * TS * 11.0
-			s.dmg = dmg
+			s.dmg = dmg if a == 0.0 else dmg * 0.5
 			s.enemy = false
 			s.life = 1.0
 			s.r = 0.2
@@ -1226,6 +1231,7 @@ func _mobs(dt: float) -> void:
 			continue
 		m.anim += dt
 		m.hit_t = maxf(0.0, m.hit_t - dt)
+		m.note_t -= dt
 		m.cd -= dt
 		# damage over time
 		if m.poison > 0.0 or m.burn > 0.0:
@@ -1456,9 +1462,20 @@ func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) ->
 		fury_t = 3.0
 		if rng.randf() * 100.0 < float(st.get("t_leech", 0.0)):
 			hp = minf(mhp, hp + mhp * 0.03)
+	# weaknesses: every creature takes extra from one fighting style and shrugs off another
+	var style: String = {"melee": "melee", "thorns": "melee", "ranged": "ranged", "magic": "magic"}.get(kind, "")
+	var weak: bool = style != "" and m.def.get("weak", "") == style
+	var res: bool = style != "" and m.def.get("res", "") == style
+	if weak:
+		mult *= D.WEAK_MULT
+	elif res:
+		mult *= D.RES_MULT
 	var d := dmg * mult * rng.randf_range(0.9, 1.1)
 	if crit:
 		d *= 1.0 + float(st["critd"]) / 100.0
+	if (weak or res) and m.note_t <= 0.0 and kind != "thorns":
+		m.note_t = 2.5
+		_text(m.p + Vector2(0, -m.r * TS - 34), "Weak!" if weak else "Resists", Color("9cff6a") if weak else U.MUT)
 	m.hp -= d
 	m.hit_t = 0.12
 	if not m.boss and m.def["ai"] != "tank":
@@ -1473,7 +1490,8 @@ func _hit_mob(m: Mob, dmg: float, st: Dictionary, dir: Vector2, kind: String) ->
 		m.dot = maxf(m.dot, d)
 	if float(st["freeze"]) > 0.0 or (kind == "ranged" and rng.randf() * 100.0 < float(st.get("t_freeze", 0.0))):
 		m.freeze = 2.0
-	_text(m.p + Vector2(rng.randf_range(-10, 10), -m.r * TS - 10), U.fmt(d) + ("!" if crit else ""), U.GOLD if crit else U.INK, crit)
+	var tc := U.GOLD if crit else (Color("9cff6a") if weak else (U.MUT if res else U.INK))
+	_text(m.p + Vector2(rng.randf_range(-10, 10), -m.r * TS - 10), U.fmt(d) + ("!" if crit else ""), tc, crit or weak)
 	Sfx.play("crit" if crit else "hit", 1.0, -3.0)
 	_burst(m.p, Color(m.def["c"]), 4)
 	var arcs := int(st["chain"]) if kind == "melee" else 0
@@ -1558,9 +1576,9 @@ func wake_boss(a: Dictionary) -> void:
 	m.pw = k
 	m.ring = mini(idx, D.BIOMES.size() - 1) if idx < 100 else D.BIOMES.size() - 1
 	m.p = (Vector2(a["c"]) + Vector2(0.5, -2.5)) * TS
-	m.mhp = float(d["hp"]) * pow(1.9, k)
+	m.mhp = float(d["hp"]) * pow(1.9, k) * BOSS_HP
 	m.hp = m.mhp
-	m.dmg = float(d["dmg"]) * pow(1.55, k)
+	m.dmg = float(d["dmg"]) * pow(1.55, k) * BOSS_DMG
 	m.spd = float(d["spd"]) * TS
 	m.r = float(d["r"])
 	m.pat = d["pat"].duplicate()
@@ -1575,6 +1593,10 @@ func wake_boss(a: Dictionary) -> void:
 	hud.banner(title, d["t"])
 	Sfx.play("boss")
 	shake = 12.0
+
+
+const BOSS_HP := 1.6
+const BOSS_DMG := 2.0
 
 
 func _reset_boss() -> void:
@@ -1613,7 +1635,23 @@ func _boss_update(m: Mob, dt: float) -> void:
 				m.v = dir.orthogonal() * m.spd * 0.6
 			if m.def.get("trail", false):
 				_trail(m, dt)
-			if m.cd <= 0.0:
+			# standing toe-to-toe gets you stomped: hit and step away
+			if to.length() < TS * (m.r + 1.9):
+				m.close_t += dt
+			else:
+				m.close_t = maxf(0.0, m.close_t - dt * 0.5)
+			if m.close_t > (1.3 if m.phase2 else 1.8) and m.cd > 0.3:
+				m.close_t = 0.0
+				var h := Haz.new()
+				h.p = m.p
+				h.r = m.r + 2.1
+				h.t = 0.6
+				h.dmg = m.dmg * 1.4
+				h.col = Color(m.def["c"])
+				hazards.append(h)
+				m.state = "slam"
+				m.t = 0.75
+			elif m.cd <= 0.0:
 				_boss_start(m, m.pat[m.pi % m.pat.size()])
 				m.pi += 1
 		"volley":
@@ -2121,9 +2159,14 @@ func _draw_ents() -> void:
 		list.append([m.p.y, m])
 	list.append([pp.y, null])
 	list.sort_custom(func(a, b): return a[0] < b[0])
+	list.append([HEARTH_SORT_Y, "hearth"])
+	list.sort_custom(func(a, b): return a[0] < b[0])
 	for e in list:
 		if e[1] == null:
 			_draw_player(ci)
+		elif e[1] is String:
+			if (pp - Vector2(0.5, 1.0) * TS).length() < TS * 30.0:
+				ART.draw_hearth(ci, HEARTH_AT, D.PIX, t_total, Game.hearth_level(), false)
 		else:
 			_draw_mob(ci, e[1])
 	# familiars
