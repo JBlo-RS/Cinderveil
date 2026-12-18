@@ -383,6 +383,28 @@ func _ready() -> void:
 	for bog in boat_old:
 		play.world.set_ground(bog[0].x, bog[0].y, bog[1])
 		play.world.set_block(bog[0].x, bog[0].y, bog[2])
+	# moving items: part of a stack, swapping, sorting
+	var ta: Array = []
+	ta.resize(6)
+	var tb: Array = []
+	tb.resize(6)
+	ta[0] = {"id": "stone", "n": 10, "lv": 0}
+	ta[1] = {"id": "wood", "n": 3, "lv": 0}
+	Game.transfer(ta, 0, tb, 2, 1)
+	check(int(ta[0]["n"]) == 9 and tb[2]["id"] == "stone" and int(tb[2]["n"]) == 1, "move a single item")
+	Game.transfer(ta, 0, tb, 2, 9)
+	check(ta[0] == null and int(tb[2]["n"]) == 10, "a stack merges onto its own kind")
+	Game.transfer(ta, 1, tb, 2, 3)
+	check(ta[1]["id"] == "stone" and tb[2]["id"] == "wood", "different stacks swap")
+	Game.move_some(tb, 2, ta, 1)
+	check(int(tb[2]["n"]) == 2, "move_some moves just one")
+	tb[5] = {"id": "stone", "n": 4, "lv": 0}
+	tb[0] = {"id": "pick_1", "n": 1, "lv": 0}
+	Game.sort_items(tb)
+	check(tb[0]["id"] == "pick_1" and tb[1] != null and tb[3] == null, "sort packs items to the front")
+	# can't place a block on a cell the player's body overlaps
+	play.pp = Vector2(0.5, 3.5) * D.TS + Vector2(D.TS * 0.4, 0)
+	check(play._touches_player(Vector2i(1, 3)) and not play._touches_player(Vector2i(3, 3)), "placement avoids the player's body")
 	# hidden altars: unknown at first, marked after enough searching
 	var boat_hunt: Dictionary = Game.s["hunt"].duplicate()
 	Game.s["hunt"] = {}

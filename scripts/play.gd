@@ -484,6 +484,9 @@ func _player(dt: float, st: Dictionary) -> void:
 		hud.toast("You're getting hungry. Eat something.", U.GOLD)
 	elif food >= 30.0:
 		hungry_warned = false
+	# never get trapped inside something solid: step out to the nearest free spot
+	if _box_hits(pp, PR * TS, true):
+		pp = _unstick(pp)
 	var mv := move
 	if mv.length() > 1.0:
 		mv = mv.normalized()
@@ -530,7 +533,7 @@ func _aim() -> void:
 	var me := tile_of(pp)
 	for f in [1.0, 1.45]:
 		var c := tile_of(pp + face * TS * f)
-		if c == me:
+		if c == me or _touches_player(c):
 			continue
 		if world.block(c.x, c.y) == 0:
 			var g: Dictionary = D.GROUNDS[world.ground(c.x, c.y)]
@@ -1088,6 +1091,32 @@ func _blocked(x: int, y: int, player: bool) -> bool:
 		# water needs a boat, and a boat can't leave the water
 		return _water(Vector2i(x, y)) != in_boat
 	return B["kind"] == "door"
+
+
+## The nearest cell centre (searching outwards) where the player fits.
+func _unstick(p: Vector2) -> Vector2:
+	var me := tile_of(p)
+	for r in range(1, 8):
+		var best := Vector2.ZERO
+		var bd := 1e9
+		for y in range(-r, r + 1):
+			for x in range(-r, r + 1):
+				if maxi(absi(x), absi(y)) != r:
+					continue
+				var q := (Vector2(me + Vector2i(x, y)) + Vector2(0.5, 0.5)) * TS
+				if not _box_hits(q, PR * TS, true) and (q - p).length() < bd:
+					bd = (q - p).length()
+					best = q
+		if bd < 1e9:
+			return best
+	return Vector2(0.5, 2.6) * TS
+
+
+## True if any part of the player's body overlaps this cell, not just its centre.
+func _touches_player(c: Vector2i) -> bool:
+	var rr := PR * TS + 1.0
+	var cell := Rect2(Vector2(c) * TS, Vector2(TS, TS))
+	return cell.intersects(Rect2(pp - Vector2(rr, rr), Vector2(rr, rr) * 2.0))
 
 
 func _water(c: Vector2i) -> bool:

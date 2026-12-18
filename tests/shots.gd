@@ -104,6 +104,59 @@ func _ready() -> void:
 	await frames(20)
 	await snap("boat")
 	play.in_boat = false
+	# a chest with a few things in it
+	var ch := Vector2i(3, 3)
+	play.world.set_block(ch.x, ch.y, D.bid("chest"))
+	var cinv := []
+	cinv.resize(Game.CHEST)
+	cinv[0] = {"id": "stone", "n": 48, "lv": 0}
+	cinv[1] = {"id": "wood", "n": 20, "lv": 0}
+	cinv[2] = {"id": "copper_ore", "n": 7, "lv": 0}
+	play.world.meta[ch] = {"inv": cinv}
+	for id in ["torch", "glowcap", "wood"]:
+		Game.add_item(id, 9)
+	play.menu.open_for("chest", ch)
+	await frames(10)
+	await snap("chest")
+	# drag one stone from the chest into bag slot 10, using real touch events
+	play.menu.move_amt = "one"
+	play.menu._build()
+	await frames(4)
+	var from_b: Button = null
+	var to_b: Button = null
+	for b: Button in play.menu.root.find_children("*", "Button", true, false):
+		if b.has_meta("arr"):
+			if is_same(b.get_meta("arr"), cinv) and int(b.get_meta("i")) == 0:
+				from_b = b
+			if is_same(b.get_meta("arr"), Game.s["inv"]) and int(b.get_meta("i")) == 10:
+				to_b = b
+	var a: Vector2 = from_b.get_global_rect().get_center()
+	var z: Vector2 = to_b.get_global_rect().get_center()
+	var ev := InputEventScreenTouch.new()
+	ev.pressed = true
+	ev.position = a
+	Input.parse_input_event(ev)
+	await frames(2)
+	for k in range(1, 11):
+		var dv := InputEventScreenDrag.new()
+		dv.position = a.lerp(z, k / 10.0)
+		dv.relative = (z - a) / 10.0
+		Input.parse_input_event(dv)
+		await frames(1)
+	await snap("chest_drag")
+	var up := InputEventScreenTouch.new()
+	up.pressed = false
+	up.position = z
+	Input.parse_input_event(up)
+	await frames(4)
+	var got = Game.s["inv"][10]
+	print("DND ", "OK" if got != null and got["id"] == "stone" and int(got["n"]) == 1 and int(cinv[0]["n"]) == 47 else "FAILED %s %s" % [got, cinv[0]])
+	play.menu.move_amt = "all"
+	play.menu.close()
+	play.menu.open_tab("bag")
+	await frames(10)
+	await snap("bag")
+	play.menu.close()
 	play.pp = Vector2(0.5, 2.6) * D.TS
 	await frames(10)
 	# give some kit so the HUD has things in it

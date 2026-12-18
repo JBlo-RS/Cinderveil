@@ -2098,7 +2098,20 @@ def make_icon():
     fg.paste(pick, (13, 13), pick)
     out = os.path.join(ROOT, "art", "icon")
     os.makedirs(out, exist_ok=True)
-    bg.resize((432, 432), Image.NEAREST).save(os.path.join(out, "bg_432.png"))
+    # The background is a rounded tile inside the part every launcher shows (the middle
+    # 72 of 108 units), with clear corners. Round, squircle and teardrop masks cut
+    # inside it as usual, and a launcher with a square mask still shows round corners.
+    bg432 = bg.resize((432, 432), Image.NEAREST)
+    tile = Image.new("L", (432, 432), 0)
+    for y in range(432):
+        for x in range(432):
+            u = abs((x + 0.5 - 216) / 144.0)
+            v = abs((y + 0.5 - 216) / 144.0)
+            if u ** 3.2 + v ** 3.2 <= 1.0:
+                tile.putpixel((x, y), 255)
+    rounded = Image.new("RGBA", (432, 432), (0, 0, 0, 0))
+    rounded.paste(bg432, (0, 0), tile)
+    rounded.save(os.path.join(out, "bg_432.png"))
     fg.resize((432, 432), Image.NEAREST).save(os.path.join(out, "fg_432.png"))
     full = bg.copy()
     full.alpha_composite(fg)

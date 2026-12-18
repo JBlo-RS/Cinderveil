@@ -276,6 +276,81 @@ func swap(a: Array, i: int, b: Array, j: int) -> void:
 	changed.emit()
 
 
+## Moves n items from src[i] onto dst[j]: fills an empty slot, tops up a matching
+## stack, or swaps two different stacks when the whole stack is moved.
+func transfer(src: Array, i: int, dst: Array, j: int, n: int) -> void:
+	var a = src[i]
+	if a == null or (is_same(src, dst) and i == j):
+		return
+	n = clampi(n, 1, int(a["n"]))
+	var b = dst[j]
+	var mx: int = item(a["id"])["stack"]
+	if b == null:
+		dst[j] = {"id": a["id"], "n": n, "lv": int(a["lv"])}
+		a["n"] = int(a["n"]) - n
+	elif b["id"] == a["id"] and int(b["lv"]) == int(a["lv"]) and mx > 1:
+		var put := mini(n, mx - int(b["n"]))
+		b["n"] = int(b["n"]) + put
+		a["n"] = int(a["n"]) - put
+	elif n == int(a["n"]):
+		src[i] = b
+		dst[j] = a
+	else:
+		# part of a stack dropped on something else: find it a free spot instead
+		var left := add_to(dst, a["id"], n, int(a["lv"]))
+		a["n"] = int(a["n"]) - (n - left)
+	if src[i] != null and int(src[i]["n"]) <= 0:
+		src[i] = null
+	changed.emit()
+
+
+## Moves n items of a stack into another array wherever they fit.
+func move_some(src: Array, i: int, dst: Array, n: int) -> void:
+	var a = src[i]
+	if a == null:
+		return
+	n = clampi(n, 1, int(a["n"]))
+	var left := add_to(dst, a["id"], n, int(a["lv"]))
+	a["n"] = int(a["n"]) - (n - left)
+	if int(a["n"]) <= 0:
+		src[i] = null
+	changed.emit()
+
+
+const SORT_ORDER := ["pick", "sword", "ranged", "rod", "tome", "helm", "chest", "legs", "boots", "shield", "lantern", "charm", "potion", "food", "bomb", "rune", "place", "mat"]
+
+## Merges stacks and sorts by kind, then name. Slots before `from` are left alone.
+func sort_items(a: Array, from: int = 0) -> void:
+	var items := []
+	for k in range(from, a.size()):
+		if a[k] != null:
+			items.append(a[k])
+		a[k] = null
+	var tmp := []
+	tmp.resize(a.size() - from)
+	for it in items:
+		add_to(tmp, it["id"], int(it["n"]), int(it["lv"]))
+	var kept := []
+	for it in tmp:
+		if it != null:
+			kept.append(it)
+	kept.sort_custom(func(x, y):
+		var kx := SORT_ORDER.find(item(x["id"])["k"])
+		var ky := SORT_ORDER.find(item(y["id"])["k"])
+		kx = 99 if kx < 0 else kx
+		ky = 99 if ky < 0 else ky
+		if kx != ky:
+			return kx < ky
+		var nx: String = item(x["id"])["n"]
+		var ny: String = item(y["id"])["n"]
+		if nx != ny:
+			return nx < ny
+		return int(x["lv"]) > int(y["lv"]))
+	for k in kept.size():
+		a[from + k] = kept[k]
+	changed.emit()
+
+
 ## Moves a whole stack from one array into another (merging), returns true if all moved.
 func move_stack(src: Array, i: int, dst: Array) -> bool:
 	var it = src[i]

@@ -37,6 +37,14 @@ var drag_on := false
 var drag_vel := 0.0
 var fling_sc: ScrollContainer
 var dragged := false # the last touch scrolled a list, so it is not a tap
+# dragging items between slots
+const SLOT := 60.0
+var move_amt := "all" # how much a tap or drag moves: all, half or one
+var dnd_btn: Button # slot the finger went down on
+var dnd_on := false
+var dnd_from := Vector2.ZERO
+var dnd_ghost: Control
+var dnd_hover: Control
 
 
 func _ready() -> void:
@@ -120,6 +128,8 @@ func _refresh() -> void:
 ## drag scrolling is turned off (see _scroll) and done here instead.
 func _input(e: InputEvent) -> void:
 	if not is_open():
+		return
+	if _dnd_input(e):
 		return
 	if e is InputEventScreenTouch:
 		if e.pressed:
@@ -379,6 +389,8 @@ func _build() -> void:
 			title = t[1]
 	if tab == "travel":
 		title = "Waystones"
+	if tab == "bag" and ctx.get("chest") != null:
+		title = "Treasure" if ctx.get("cache", false) else "Chest"
 	var tl := _lbl(title, 28, U.GOLD, "bold")
 	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -434,6 +446,204 @@ func _title(t: String, sub: String = "") -> VBoxContainer:
 	return v
 
 
+# ---------------- dragging items ----------------
+
+## Picks up a stack when the finger goes down on a filled slot and moves far enough.
+## Returns true while a drag is in charge of the finger.
+func _dnd_input(e: InputEvent) -> bool:
+	if e is InputEventScreenTouch and e.pressed:
+		_dnd_end()
+		dnd_btn = _slot_at(e.position)
+		if dnd_btn != null and _slot_item(dnd_btn) == null:
+			dnd_btn = null
+		dnd_from = e.position
+		return false
+	if e is InputEventScreenDrag and dnd_btn != null and is_instance_valid(dnd_btn):
+		if not dnd_on and (e.position - dnd_from).length() > 12.0:
+			dnd_on = true
+			dragged = true
+			drag_sc = null
+			_dnd_make_ghost()
+		if dnd_on:
+			dnd_ghost.position = (e.position - dnd_ghost.size * 0.5 - Vector2(0, 34)).round()
+			var over := _slot_at(e.position)
+			if over != dnd_hover:
+				if is_instance_valid(dnd_hover):
+					dnd_hover.modulate = Color.WHITE
+				dnd_hover = over
+				if over != null and over != dnd_btn:
+					over.modulate = Color(1.35, 1.25, 0.9)
+			return true
+		return false
+	if e is InputEventScreenTouch and not e.pressed:
+		if dnd_on and is_instance_valid(dnd_btn):
+			_dnd_drop(e.position)
+			_dnd_end()
+			get_viewport().set_input_as_handled()
+			return true
+		_dnd_end()
+	return false
+
+
+func _dnd_make_ghost() -> void:
+	var it: Dictionary = _slot_item(dnd_btn)
+	dnd_ghost = Control.new()
+	dnd_ghost.size = Vector2(SLOT, SLOT) * 1.15
+	dnd_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var n := _amount(int(it["n"]))
+	var ic := _icon(it["id"], 64)
+	ic.position = (dnd_ghost.size - Vector2(64, 64)) * 0.5
+	ic.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	dnd_ghost.add_child(ic)
+	if n > 1:
+		var l := _lbl(U.fmt(n), 16, U.INK, "bold")
+		l.position = Vector2(4, dnd_ghost.size.y - 24)
+		dnd_ghost.add_child(l)
+	dnd_ghost.position = dnd_from - dnd_ghost.size * 0.5 - Vector2(0, 34)
+	add_child(dnd_ghost)
+	dnd_btn.modulate = Color(1, 1, 1, 0.35)
+	Sfx.play("ui")
+
+
+func _dnd_drop(p: Vector2) -> void:
+	var src: Array = dnd_btn.get_meta("arr")
+	var si: int = dnd_btn.get_meta("i")
+	var it = src[si]
+	if it == null:
+		return
+	var n := _amount(int(it["n"]))
+	var to := _slot_at(p)
+	if to != null:
+		Game.transfer(src, si, to.get_meta("arr"), to.get_meta("i"), n)
+		Sfx.play("pickup")
+		return
+	# dropped on a panel but not on a slot: put it anywhere in there
+	for pn: Control in root.find_children("*", "PanelContainer", true, false):
+		if pn.has_meta("arr") and pn.is_visible_in_tree() and pn.get_global_rect().has_point(p):
+			var dst: Array = pn.get_meta("arr")
+			if not is_same(dst, src):
+				Game.move_some(src, si, dst, n)
+				Sfx.play("pickup")
+			return
+
+
+func _dnd_end() -> void:
+	if is_instance_valid(dnd_ghost):
+		dnd_ghost.queue_free()
+	if is_instance_valid(dnd_btn):
+		dnd_btn.modulate = Color.WHITE
+	if is_instance_valid(dnd_hover):
+		dnd_hover.modulate = Color.WHITE
+	dnd_ghost = null
+	dnd_hover = null
+	dnd_btn = null
+	dnd_on = false
+
+
+func _slot_at(p: Vector2) -> Button:
+	for b: Button in root.find_children("*", "Button", true, false):
+		if b.has_meta("arr") and b.is_visible_in_tree() and b.get_global_rect().has_point(p):
+			return b
+	return null
+
+
+func _slot_item(b: Button):
+	var a: Array = b.get_meta("arr")
+	return a[int(b.get_meta("i"))]
+
+
+func _amount(n: int) -> int:
+	match move_amt:
+		"half":
+			return maxi(1, ceili(n / 2.0))
+		"one":
+			return 1
+	return n
+
+
+## A slot that can be dragged from and dropped on.
+func _islot(arr: Array, i: int, selected: bool, cb: Callable, hot: bool = false) -> Button:
+	var b := _slot(arr[i], selected, cb, SLOT, hot)
+	b.set_meta("arr", arr)
+	b.set_meta("i", i)
+	return b
+
+
+func _grid(arr: Array, from: int, to: int, sel_i: int, tap: Callable, hot: bool) -> GridContainer:
+	var g := GridContainer.new()
+	g.columns = 6
+	g.add_theme_constant_override("h_separation", 5)
+	g.add_theme_constant_override("v_separation", 5)
+	for i in range(from, to):
+		var idx := i
+		g.add_child(_islot(arr, i, sel_i == i, func(): tap.call(idx), hot))
+	return g
+
+
+## A framed panel of slots with a header (icon, title, how full) and a footer row.
+func _inv_pane(arr: Array, title: String, glyph: String, hot: int, sel_i: int, tap: Callable, footer: Array) -> PanelContainer:
+	var pn := PanelContainer.new()
+	pn.add_theme_stylebox_override("panel", U.pixbox(Color("1c1411"), U.LINE.darkened(0.15), 2, 14))
+	pn.set_meta("arr", arr)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 8)
+	pn.add_child(v)
+	var head := HBoxContainer.new()
+	head.add_theme_constant_override("separation", 10)
+	head.add_child(_glyph(glyph, 28, U.GOLD))
+	var tl := _lbl(title, 22, U.INK, "bold")
+	tl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(tl)
+	var used := 0
+	for it in arr:
+		if it != null:
+			used += 1
+	head.add_child(_lbl("%d / %d" % [used, arr.size()], 16, U.MUT, "semi"))
+	v.add_child(head)
+	var rule := ColorRect.new()
+	rule.color = Color(U.LINE, 0.6)
+	rule.custom_minimum_size = Vector2(0, 2)
+	v.add_child(rule)
+	if hot > 0:
+		v.add_child(_grid(arr, 0, hot, sel_i, tap, true))
+		var gap := Control.new()
+		gap.custom_minimum_size = Vector2(0, 2)
+		v.add_child(gap)
+	v.add_child(_grid(arr, hot, arr.size(), sel_i, tap, false))
+	var sp := Control.new()
+	sp.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	v.add_child(sp)
+	var fr := HBoxContainer.new()
+	fr.add_theme_constant_override("separation", 6)
+	for f in footer:
+		fr.add_child(f)
+	v.add_child(fr)
+	return pn
+
+
+func _small_btn(t: String, cb: Callable, on: bool = false, w: float = 0.0) -> Button:
+	var b := _btn(t, cb, U.GOLD if on else Color(1, 1, 1, 0.1), true, w)
+	b.custom_minimum_size.y = 44
+	b.add_theme_font_size_override("font_size", 18)
+	return b
+
+
+## All / Half / 1: how much a tap or a drag moves.
+func _amount_picker() -> HBoxContainer:
+	var h := HBoxContainer.new()
+	h.add_theme_constant_override("separation", 4)
+	var l := _lbl("Move", 16, U.MUT, "semi")
+	l.custom_minimum_size.x = 46
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	h.add_child(l)
+	for o in [["all", "All"], ["half", "Half"], ["one", "1"]]:
+		var k: String = o[0]
+		h.add_child(_small_btn(o[1], func():
+			move_amt = k
+			_build(), move_amt == k, 64))
+	return h
+
+
 # ---------------- bag ----------------
 
 func _slot(it, selected: bool, cb: Callable, size: float = 80.0, hot: bool = false) -> Button:
@@ -474,57 +684,10 @@ func _bag() -> Control:
 	hb.add_theme_constant_override("separation", 18)
 	var inv: Array = Game.s["inv"]
 	var chest_cell = ctx.get("chest")
-	var left := VBoxContainer.new()
-	left.add_theme_constant_override("separation", 8)
-	left.add_child(_lbl("Inventory  ·  top row is your hotbar", 16, U.MUT, "body"))
-	var grid := GridContainer.new()
-	grid.columns = 6
-	grid.add_theme_constant_override("h_separation", 4)
-	grid.add_theme_constant_override("v_separation", 6)
-	for i in Game.INV:
-		var idx := i
-		grid.add_child(_slot(inv[i], sel == i, func(): _bag_tap(idx), 72.0, i < Game.HOT))
-	left.add_child(_scroll(grid))
-	left.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left.custom_minimum_size.x = 6 * 76 + 8
-	hb.add_child(left)
 	if chest_cell != null:
-		var m: Dictionary = Game.world.meta.get(chest_cell, {})
-		if not m.has("inv"):
-			var a := []
-			a.resize(Game.CHEST)
-			m["inv"] = a
-			Game.world.meta[chest_cell] = m
-		var cinv: Array = m["inv"]
-		var right := VBoxContainer.new()
-		right.add_theme_constant_override("separation", 8)
-		var top := HBoxContainer.new()
-		top.add_child(_lbl(("Treasure" if ctx.get("cache", false) else "Chest") + "  ·  tap a stack to take it", 18, U.MUT, "semi"))
-		right.add_child(top)
-		var cg := GridContainer.new()
-		cg.columns = 5
-		cg.add_theme_constant_override("h_separation", 6)
-		cg.add_theme_constant_override("v_separation", 6)
-		for i in cinv.size():
-			var idx := i
-			cg.add_child(_slot(cinv[i], false, func():
-				Game.move_stack(cinv, idx, Game.s["inv"])), 80.0)
-		right.add_child(_scroll(cg))
-		right.size_flags_vertical = Control.SIZE_EXPAND_FILL
-		var acts := HBoxContainer.new()
-		acts.add_theme_constant_override("separation", 8)
-		acts.add_child(_btn("Store materials", func():
-			for i in range(Game.HOT, Game.INV):
-				var it = inv[i]
-				if it != null and Game.item(it["id"])["k"] in ["mat", "food"]:
-					Game.move_stack(inv, i, cinv)))
-		acts.add_child(_btn("Take all", func():
-			for i in cinv.size():
-				if cinv[i] != null:
-					Game.move_stack(cinv, i, inv), Color(1, 1, 1, 0.12)))
-		right.add_child(acts)
-		hb.add_child(right)
-		return hb
+		return _chest_view(chest_cell)
+	var foot := [_amount_picker(), _spacer(), _small_btn("Sort", func(): Game.sort_items(inv, Game.HOT))]
+	hb.add_child(_inv_pane(inv, "Bag", "backpack", Game.HOT, sel, func(i: int): _bag_tap(i), foot))
 	# equipment column
 	var eqv := VBoxContainer.new()
 	eqv.add_theme_constant_override("separation", 6)
@@ -597,6 +760,91 @@ func _bag() -> Control:
 	else:
 		det.add_child(_item_detail(it))
 	hb.add_child(_scroll(det))
+	return hb
+
+
+func _spacer() -> Control:
+	var c := Control.new()
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	return c
+
+
+## The chest screen: your bag and the chest as matching panels, with the ways to
+## move things between them down the middle.
+func _chest_view(cell: Vector2i) -> Control:
+	var inv: Array = Game.s["inv"]
+	var m: Dictionary = Game.world.meta.get(cell, {})
+	if not m.has("inv"):
+		var a := []
+		a.resize(Game.CHEST)
+		m["inv"] = a
+		Game.world.meta[cell] = m
+	var cinv: Array = m["inv"]
+	var hb := HBoxContainer.new()
+	hb.alignment = BoxContainer.ALIGNMENT_CENTER
+	hb.add_theme_constant_override("separation", 20)
+	var bag := _inv_pane(inv, "Bag", "backpack", Game.HOT, -1, func(i: int):
+		Game.move_some(inv, i, cinv, _amount(int(inv[i]["n"])) if inv[i] != null else 1),
+		[_small_btn("Sort", func(): Game.sort_items(inv, Game.HOT), false, 120)])
+	hb.add_child(bag)
+	# the middle: how much to move, and moving lots at once
+	var mid := VBoxContainer.new()
+	mid.custom_minimum_size.x = 230
+	mid.add_theme_constant_override("separation", 10)
+	mid.alignment = BoxContainer.ALIGNMENT_CENTER
+	var tip := _lbl("Tap a stack to send it across.\nDrag it to put it exactly where you want.", 16, U.MUT, "body", true)
+	tip.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mid.add_child(tip)
+	var amt := _amount_picker()
+	amt.alignment = BoxContainer.ALIGNMENT_CENTER
+	mid.add_child(amt)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 14)
+	mid.add_child(gap)
+	var arrow_btn := func(t: String, glyph: String, right: bool, cb: Callable, col: Color) -> Button:
+		var b := _btn(t, cb, col, true, 230)
+		b.custom_minimum_size.y = 56
+		b.add_theme_font_size_override("font_size", 19)
+		var g := _glyph(glyph, 22, U.INK)
+		g.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		b.add_child(g)
+		g.anchor_top = 0.5
+		g.anchor_bottom = 0.5
+		g.offset_top = -11
+		g.offset_bottom = 11
+		if right:
+			g.anchor_left = 1.0
+			g.anchor_right = 1.0
+			g.offset_left = -36
+			g.offset_right = -14
+		else:
+			g.offset_left = 14
+			g.offset_right = 36
+		return b
+	mid.add_child(arrow_btn.call("Store all", "chevron-right", true, func():
+		for i in range(Game.HOT, Game.INV):
+			if inv[i] != null:
+				Game.move_stack(inv, i, cinv), U.GOLD))
+	mid.add_child(arrow_btn.call("Store same", "chevron-right", true, func():
+		var have := {}
+		for it in cinv:
+			if it != null:
+				have[it["id"]] = true
+		for i in range(Game.HOT, Game.INV):
+			if inv[i] != null and have.has(inv[i]["id"]):
+				Game.move_stack(inv, i, cinv), Color(1, 1, 1, 0.12)))
+	mid.add_child(arrow_btn.call("Take all", "chevron-left", false, func():
+		for i in cinv.size():
+			if cinv[i] != null:
+				Game.move_stack(cinv, i, inv), Color(1, 1, 1, 0.12)))
+	var note := _lbl("Store skips your hotbar.", 14, U.DIM, "body", true)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	mid.add_child(note)
+	hb.add_child(mid)
+	var chest := _inv_pane(cinv, "Treasure" if ctx.get("cache", false) else "Chest", "package", 0, -1, func(i: int):
+		Game.move_some(cinv, i, inv, _amount(int(cinv[i]["n"])) if cinv[i] != null else 1),
+		[_small_btn("Sort", func(): Game.sort_items(cinv), false, 120)])
+	hb.add_child(chest)
 	return hb
 
 
@@ -875,20 +1123,10 @@ func _to_hotbar(i: int) -> void:
 func _bag_tap(i: int) -> void:
 	var inv: Array = Game.s["inv"]
 	if sel >= 0 and sel != i and inv[sel] != null:
-		# second tap on another slot: swap (or merge)
-		var a = inv[sel]
-		var b = inv[i]
-		if b != null and a["id"] == b["id"] and int(Game.item(a["id"])["stack"]) > 1:
-			var mx: int = Game.item(a["id"])["stack"]
-			var put := mini(int(a["n"]), mx - int(b["n"]))
-			b["n"] += put
-			a["n"] -= put
-			if a["n"] <= 0:
-				inv[sel] = null
-			Game.changed.emit()
-		else:
-			Game.swap(inv, sel, inv, i)
+		# second tap on another slot: move there (merging or swapping), by the chosen amount
+		var from := sel
 		sel = -1
+		Game.transfer(inv, from, inv, i, _amount(int(inv[from]["n"])))
 		return
 	sel = -1 if sel == i else i
 	_build()
